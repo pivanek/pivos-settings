@@ -46,7 +46,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         wifi_switch: gtk::Switch::new(),
         networks: gtk::Box::new(gtk::Orientation::Vertical, 4),
         vpns: gtk::Box::new(gtk::Orientation::Vertical, 6),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).build(),
+        status: gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build(),
     });
     page.append(&ui.status);
 
