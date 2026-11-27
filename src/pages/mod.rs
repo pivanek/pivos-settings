@@ -6,6 +6,7 @@ mod diagnostics;
 mod displays;
 mod keyboard;
 mod language;
+mod network;
 mod sound;
 
 pub struct Page {
@@ -21,5 +22,5 @@ pub struct Page {
 }
 
 pub fn all() -> Vec<Page> {
-    vec![about::PAGE, displays::PAGE, keyboard::PAGE, language::PAGE, sound::PAGE, diagnostics::PAGE]
+    vec![about::PAGE, displays::PAGE, keyboard::PAGE, language::PAGE, network::PAGE, sound::PAGE, diagnostics::PAGE]
 }
