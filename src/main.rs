@@ -12,6 +12,7 @@
 mod diag;
 mod displays;
 mod labwc;
+mod locale;
 mod pages;
 mod search;
 mod sysinfo;
