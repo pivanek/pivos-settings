@@ -5,7 +5,7 @@ use gtk::glib;
 use gtk::prelude::*;
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -187,7 +187,7 @@ impl LiveLog {
             ("udevadm", &["monitor", "--kernel", "--subsystem-match=drm"]),
         ];
         for (cmd, args) in commands {
-            match Command::new(cmd).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+            match ui::child_command(cmd).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
                 Ok(mut child) => {
                     let out = child.stdout.take().expect("piped stdout");
                     let tx = tx.clone();
