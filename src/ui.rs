@@ -374,6 +374,7 @@ pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box) {
 /// Status line under a page: plain or error.
 pub fn set_status(label: &gtk::Label, text: &str, error: bool) {
     label.set_text(text);
+    label.set_visible(!text.is_empty());
     if error {
         label.add_css_class("error-text");
     } else {
