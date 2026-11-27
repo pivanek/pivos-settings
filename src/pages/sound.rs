@@ -55,7 +55,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         input: gtk::Box::new(gtk::Orientation::Vertical, 8),
         apps: gtk::Box::new(gtk::Orientation::Vertical, 8),
         cards: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).build(),
+        status: gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build(),
     });
     for (title, content) in [
         ("Output", &ui.output),
