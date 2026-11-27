@@ -217,3 +217,166 @@ pub fn page_header(title: &str, subtitle: &str) -> gtk::Box {
     b.append(&s);
     b
 }
+
+/// Runs `work` off the GUI thread, then `done` with its result on the GUI thread.
+pub fn bg<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce(T) + 'static,
+) {
+    let task = gtk::gio::spawn_blocking(work);
+    glib::spawn_future_local(async move {
+        if let Ok(v) = task.await {
+            done(v);
+        }
+    });
+}
+
+/// Runs a command; stdout on success, otherwise stderr (or stdout) as the error.
+pub fn cmd(program: &str, args: &[&str]) -> Result<String, String> {
+    let out = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let err = if err.is_empty() {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        } else {
+            err
+        };
+        Err(if err.is_empty() { format!("{program} failed") } else { err })
+    }
+}
+
+/// While `widget` is shown, runs a monitoring command (pactl subscribe, nmcli monitor)
+/// and calls `changed` on the GUI thread after it prints something (at most every 300 ms).
+pub fn watch(
+    widget: &impl IsA<gtk::Widget>,
+    program: &'static str,
+    args: &'static [&'static str],
+    changed: impl Fn() + 'static,
+) {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let changed = std::rc::Rc::new(changed);
+    let running: std::rc::Rc<std::cell::RefCell<Option<(std::process::Child, glib::SourceId)>>> =
+        Default::default();
+    {
+        let running = running.clone();
+        widget.connect_map(move |_| {
+            if running.borrow().is_some() {
+                return;
+            }
+            let Ok(mut child) = std::process::Command::new(program)
+                .args(args)
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            else {
+                return;
+            };
+            let dirty = Arc::new(AtomicBool::new(false));
+            let mut out = child.stdout.take().expect("piped stdout");
+            {
+                let dirty = dirty.clone();
+                std::thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    while matches!(out.read(&mut buf), Ok(n) if n > 0) {
+                        dirty.store(true, Ordering::Relaxed);
+                    }
+                });
+            }
+            let changed = changed.clone();
+            let id = glib::timeout_add_local(std::time::Duration::from_millis(300), move || {
+                if dirty.swap(false, Ordering::Relaxed) {
+                    changed();
+                }
+                glib::ControlFlow::Continue
+            });
+            *running.borrow_mut() = Some((child, id));
+        });
+    }
+    widget.connect_unmap(move |_| {
+        if let Some((mut child, id)) = running.borrow_mut().take() {
+            id.remove();
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    });
+}
+
+/// Opens a terminal running `script` (for steps that need sudo); it waits for Enter.
+pub fn open_terminal(script: &str) -> Result<(), String> {
+    let wrapped = format!("{script}; echo; read -rp 'Done. Press Enter to close.' _");
+    for term in ["foot", "alacritty"] {
+        let ok = std::process::Command::new(term)
+            .args(["-e", "sh", "-c", &wrapped])
+            .spawn()
+            .is_ok();
+        if ok {
+            return Ok(());
+        }
+    }
+    Err("no terminal found (foot or alacritty)".into())
+}
+
+/// A titled group of settings: heading and a framed box for the rows.
+pub fn group(title: &str) -> (gtk::Box, gtk::Box) {
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    let t = gtk::Label::builder().label(title).xalign(0.0).build();
+    t.add_css_class("heading");
+    outer.append(&t);
+    let inner = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(10)
+        .margin_bottom(10)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    outer.append(&gtk::Frame::builder().child(&inner).build());
+    (outer, inner)
+}
+
+/// One row: label on the left, control on the right.
+pub fn row(label: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let l = gtk::Label::builder().label(label).xalign(0.0).hexpand(true).wrap(true).build();
+    b.append(&l);
+    control.as_ref().set_valign(gtk::Align::Center);
+    b.append(control);
+    b
+}
+
+/// Standard scrolled page with margins; returns (scroller, content box).
+pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box) {
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(14)
+        .margin_top(18)
+        .margin_bottom(18)
+        .margin_start(18)
+        .margin_end(18)
+        .build();
+    content.append(&page_header(title, subtitle));
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&content)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .build();
+    (scroll, content)
+}
+
+/// Status line under a page: plain or error.
+pub fn set_status(label: &gtk::Label, text: &str, error: bool) {
+    label.set_text(text);
+    if error {
+        label.add_css_class("error-text");
+    } else {
+        label.remove_css_class("error-text");
+    }
+}
