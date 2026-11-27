@@ -14,6 +14,13 @@ use crate::{ui, xprimary};
 pub const PAGE: Page = Page {
     id: "displays",
     title: "Displays",
+    keywords: &[
+        "Monitor", "Screen", "Resolution", "Refresh rate", "Hz", "Rotation", "Portrait",
+        "Scale", "Zoom", "Position", "Arrange", "Layout", "Adaptive sync", "VRR", "FreeSync",
+        "G-Sync", "Primary display for games", "Turn off display",
+        "Obrazovka", "Rozlišení", "Obnovovací frekvence", "Otočení", "Na výšku", "Měřítko",
+        "Uspořádání", "Hlavní monitor", "Vypnout monitor",
+    ],
     build,
 };
 
