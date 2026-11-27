@@ -11,10 +11,12 @@
 
 mod diag;
 mod displays;
+mod labwc;
 mod pages;
 mod search;
 mod sysinfo;
 mod ui;
+mod xkb;
 mod xprimary;
 
 use std::process::ExitCode;
