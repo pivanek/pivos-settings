@@ -16,6 +16,11 @@ use crate::{diag, displays, ui};
 pub const PAGE: Page = Page {
     id: "diagnostics",
     title: "Diagnostics",
+    keywords: &[
+        "Report", "Debug", "Problem", "Troubleshoot", "Log", "Kernel log", "Live event log",
+        "EDID", "Driver", "Black screen", "Flicker", "Hotplug", "Xwayland",
+        "Ladění", "Chyba", "Problém", "Hlášení", "Ovladač", "Černá obrazovka", "Bliká",
+    ],
     build,
 };
 

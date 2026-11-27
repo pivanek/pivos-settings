@@ -12,6 +12,15 @@ use crate::{sysinfo, ui};
 pub const PAGE: Page = Page {
     id: "about",
     title: "About",
+    keywords: &[
+        "Device", "Computer", "Hostname", "Model", "Motherboard", "BIOS", "Firmware", "UEFI",
+        "System", "Version", "Kernel", "Uptime", "Processor", "CPU", "Cores", "Threads",
+        "Frequency", "x86-64-v3", "Memory", "RAM", "Swap", "Graphics", "GPU", "Driver",
+        "NVIDIA", "Storage", "Disk", "SSD", "Free space", "Network", "IP address", "Battery",
+        "Zařízení", "Počítač", "Název", "Základní deska", "Verze", "Jádro", "Procesor",
+        "Jádra", "Paměť", "Grafika", "Grafická karta", "Ovladač", "Disk", "Úložiště",
+        "Volné místo", "Síť", "Baterie", "Informace", "O systému",
+    ],
     build,
 };
 

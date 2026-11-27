@@ -1,9 +1,10 @@
 //! Main window: sidebar with the pages on the left, the page on the right.
 
+use gtk::glib;
 use gtk::prelude::*;
 use std::process::ExitCode;
 
-use crate::pages;
+use crate::{pages, search};
 
 pub fn run(start_page: Option<String>) -> ExitCode {
     // software rendering: ~25 MB instead of 75-130 MB with Vulkan/GL, plenty fast for
@@ -53,7 +54,7 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
         }
     }
 
-    let sidebar = gtk::StackSidebar::builder().stack(&stack).width_request(170).build();
+    let sidebar = sidebar(&win, &stack, &pages);
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     root.append(&sidebar);
     root.append(&gtk::Separator::new(gtk::Orientation::Vertical));
@@ -62,6 +63,130 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
 
     install_css();
     win.present();
+}
+
+/// Sidebar: search field above the list of pages. Typing anywhere in the window
+/// (or Ctrl+F) searches; each matching page shows what matched under its title.
+fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Page]) -> gtk::Box {
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text("Search settings")
+        .margin_top(8)
+        .margin_bottom(4)
+        .margin_start(8)
+        .margin_end(8)
+        .build();
+    search.set_key_capture_widget(Some(win));
+    let list = gtk::ListBox::builder().vexpand(true).build();
+    list.add_css_class("navigation-sidebar");
+    let empty = gtk::Label::builder().label("Nothing found").visible(false).margin_top(12).build();
+    empty.add_css_class("dim-label");
+
+    struct Row {
+        row: gtk::ListBoxRow,
+        sub: gtk::Label,
+        title: &'static str,
+        keywords: &'static [&'static str],
+    }
+    let mut rows = Vec::new();
+    for page in pages {
+        let b = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .spacing(2)
+            .margin_top(6)
+            .margin_bottom(6)
+            .margin_start(6)
+            .margin_end(6)
+            .build();
+        b.append(&gtk::Label::builder().label(page.title).xalign(0.0).build());
+        let sub = gtk::Label::builder()
+            .xalign(0.0)
+            .visible(false)
+            .wrap(true)
+            .max_width_chars(22)
+            .build();
+        sub.add_css_class("dim-label");
+        sub.add_css_class("caption");
+        b.append(&sub);
+        let row = gtk::ListBoxRow::builder().child(&b).name(page.id).build();
+        list.append(&row);
+        rows.push(Row { row, sub, title: page.title, keywords: page.keywords });
+    }
+    let rows = std::rc::Rc::new(rows);
+
+    // list <-> stack
+    {
+        let stack = stack.clone();
+        list.connect_row_selected(move |_, row| {
+            if let Some(row) = row {
+                stack.set_visible_child_name(&row.widget_name());
+            }
+        });
+    }
+    if let Some(name) = stack.visible_child_name() {
+        if let Some(r) = rows.iter().find(|r| r.row.widget_name() == name) {
+            list.select_row(Some(&r.row));
+        }
+    }
+
+    {
+        let rows = rows.clone();
+        let list = list.clone();
+        let empty = empty.clone();
+        search.connect_search_changed(move |s| {
+            let query = s.text();
+            let searching = !query.trim().is_empty();
+            let mut first = None;
+            for r in rows.iter() {
+                let hit = search::matches(&query, r.title, r.keywords);
+                r.row.set_visible(hit.is_some());
+                let hits = hit.unwrap_or_default();
+                r.sub.set_visible(searching && !hits.is_empty());
+                r.sub.set_text(&hits.join(", "));
+                if r.row.is_visible() && first.is_none() {
+                    first = Some(r.row.clone());
+                }
+            }
+            empty.set_visible(first.is_none());
+            // keep the shown page if it still matches, otherwise show the first match
+            let selected_visible = list.selected_row().is_some_and(|r| r.is_visible());
+            if !selected_visible {
+                if let Some(f) = &first {
+                    list.select_row(Some(f));
+                }
+            }
+        });
+    }
+    {
+        let rows = rows.clone();
+        let list = list.clone();
+        search.connect_activate(move |_| {
+            if let Some(r) = rows.iter().find(|r| r.row.is_visible()) {
+                list.select_row(Some(&r.row));
+            }
+        });
+    }
+    search.connect_stop_search(|s| s.set_text(""));
+
+    // Ctrl+F
+    let shortcuts = gtk::ShortcutController::new();
+    shortcuts.set_scope(gtk::ShortcutScope::Global);
+    {
+        let search = search.clone();
+        shortcuts.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("<Control>f"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                search.grab_focus();
+                glib::Propagation::Stop
+            })),
+        ));
+    }
+    win.add_controller(shortcuts);
+
+    let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(200).build();
+    b.append(&search);
+    b.append(&list);
+    b.append(&empty);
+    b
 }
 
 fn install_css() {

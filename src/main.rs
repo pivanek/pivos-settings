@@ -12,6 +12,7 @@
 mod diag;
 mod displays;
 mod pages;
+mod search;
 mod sysinfo;
 mod ui;
 mod xprimary;
