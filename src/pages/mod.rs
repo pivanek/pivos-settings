@@ -5,6 +5,7 @@ mod about;
 mod diagnostics;
 mod displays;
 mod keyboard;
+mod language;
 
 pub struct Page {
     /// stable name, used by `pivos-settings --page NAME`
@@ -19,5 +20,5 @@ pub struct Page {
 }
 
 pub fn all() -> Vec<Page> {
-    vec![about::PAGE, displays::PAGE, keyboard::PAGE, diagnostics::PAGE]
+    vec![about::PAGE, displays::PAGE, keyboard::PAGE, language::PAGE, diagnostics::PAGE]
 }
