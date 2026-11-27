@@ -1,6 +1,7 @@
 //! Registry of settings pages. A new page = a new module with a `PAGE` constant
 //! plus one line in `all()`; the window builds the sidebar from this list.
 
+mod about;
 mod diagnostics;
 mod displays;
 
@@ -14,5 +15,5 @@ pub struct Page {
 }
 
 pub fn all() -> Vec<Page> {
-    vec![displays::PAGE, diagnostics::PAGE]
+    vec![about::PAGE, displays::PAGE, diagnostics::PAGE]
 }

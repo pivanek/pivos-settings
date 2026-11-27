@@ -7,16 +7,18 @@
 //!   pivos-settings displays list      outputs as the compositor sees them
 //!   pivos-settings displays apply     apply the saved layout (run from labwc autostart)
 //!   pivos-settings diag               print the display diagnostics report
+//!   pivos-settings about              print information about this computer
 
 mod diag;
 mod displays;
 mod pages;
+mod sysinfo;
 mod ui;
 mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,6 +44,10 @@ fn main() -> ExitCode {
         },
         ["diag"] => {
             print!("{}", diag::report());
+            ExitCode::SUCCESS
+        }
+        ["about"] => {
+            print!("{}", sysinfo::as_text(&sysinfo::collect()));
             ExitCode::SUCCESS
         }
         ["-h" | "--help"] => {
