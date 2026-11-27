@@ -9,6 +9,7 @@
 //!   pivos-settings diag               print the display diagnostics report
 //!   pivos-settings about              print information about this computer
 
+mod audio;
 mod diag;
 mod displays;
 mod labwc;

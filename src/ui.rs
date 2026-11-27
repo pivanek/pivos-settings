@@ -271,7 +271,7 @@ pub fn watch(
             if running.borrow().is_some() {
                 return;
             }
-            let Ok(mut child) = std::process::Command::new(program)
+            let Ok(mut child) = child_command(program)
                 .args(args)
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::null())
@@ -379,4 +379,21 @@ pub fn set_status(label: &gtk::Label, text: &str, error: bool) {
     } else {
         label.remove_css_class("error-text");
     }
+}
+
+/// A Command whose process gets SIGTERM when this app dies, even when it is killed
+/// (long-running monitors such as pactl subscribe would otherwise stay behind).
+pub fn child_command(program: &str) -> std::process::Command {
+    use std::os::unix::process::CommandExt;
+    let mut c = std::process::Command::new(program);
+    // SAFETY: prctl is async-signal-safe and touches only the child's own state
+    unsafe {
+        c.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    c
 }
