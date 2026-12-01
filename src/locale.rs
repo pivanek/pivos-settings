@@ -105,7 +105,13 @@ pub fn preview(locale: &str) -> String {
             .unwrap_or_default()
     };
     let date = run(&["date", "+%x  %X"]);
-    let number = run(&["sh", "-c", "printf \"%'.2f\" 1234567.89"]);
+    // the integer part with the locale's grouping, then its own decimal mark (a "%'.2f" of
+    // 1234567.89 fails where the decimal mark is a comma)
+    let number = format!(
+        "{}{}89",
+        run(&["sh", "-c", "printf \"%'d\" 1234567"]),
+        run(&["locale", "decimal_point"])
+    );
     let currency = run(&["locale", "currency_symbol"]);
     let weekday = run(&["date", "-d", "2024-01-01", "+%A"]); // a Monday, in that language
     format!("Date: {date}    Number: {number}    Currency: {currency}    Weekday: {weekday}")

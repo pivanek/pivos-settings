@@ -96,7 +96,7 @@ pub fn rc_path() -> PathBuf {
 /// Reads `<keyboard><tag>value</tag>` from rc.xml.
 pub fn rc_keyboard_value(tag: &str) -> Option<String> {
     let text = std::fs::read_to_string(rc_path()).ok()?;
-    let kb = keyboard_span(&text)?;
+    let kb = section_span(&text, "keyboard")?;
     let inner = &text[kb.0..kb.1];
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
@@ -107,16 +107,27 @@ pub fn rc_keyboard_value(tag: &str) -> Option<String> {
 
 /// Sets `<keyboard>` child values in rc.xml, keeping everything else.
 pub fn set_rc_keyboard(values: &[(&str, String)]) -> Result<(), String> {
+    set_rc_section("keyboard", values)
+}
+
+/// Selects a theme by name: `<theme><name>…</name></theme>` in rc.xml.
+pub fn set_rc_theme_name(name: &str) -> Result<(), String> {
+    set_rc_section("theme", &[("name", name.to_string())])
+}
+
+fn set_rc_section(section: &str, values: &[(&str, String)]) -> Result<(), String> {
     let path = rc_path();
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let new = set_keyboard_values(&text, values);
+    let new = set_section_values(&text, section, values);
     write_atomic(&path, &new)
 }
 
-/// Byte range of the inside of the first <keyboard>...</keyboard>, outside comments.
-fn keyboard_span(text: &str) -> Option<(usize, usize)> {
+/// Byte range of the inside of the first <section>...</section>, outside comments.
+fn section_span(text: &str, section: &str) -> Option<(usize, usize)> {
+    let open = format!("<{section}>");
+    let close = format!("</{section}>");
     let mut pos = 0;
-    while let Some(i) = text[pos..].find("<keyboard>") {
+    while let Some(i) = text[pos..].find(&open) {
         let start = pos + i;
         // skip a match inside a comment
         let before = &text[..start];
@@ -124,27 +135,33 @@ fn keyboard_span(text: &str) -> Option<(usize, usize)> {
             pos = start + 1;
             continue;
         }
-        let inner = start + "<keyboard>".len();
-        let end = text[inner..].find("</keyboard>")? + inner;
+        let inner = start + open.len();
+        let end = text[inner..].find(&close)? + inner;
         return Some((inner, end));
     }
     None
 }
 
+#[cfg(test)]
 fn set_keyboard_values(text: &str, values: &[(&str, String)]) -> String {
+    set_section_values(text, "keyboard", values)
+}
+
+fn set_section_values(text: &str, section: &str, values: &[(&str, String)]) -> String {
+    let open_s = format!("<{section}>");
     let mut text = if text.trim().is_empty() {
         "<?xml version=\"1.0\"?>\n<labwc_config>\n</labwc_config>\n".to_string()
     } else {
         text.to_string()
     };
-    // <keyboard/> -> <keyboard></keyboard>
-    text = text.replacen("<keyboard/>", "<keyboard>\n  </keyboard>", 1);
-    if keyboard_span(&text).is_none() {
+    // <section/> -> <section></section>
+    text = text.replacen(&format!("<{section}/>"), &format!("{open_s}\n  </{section}>"), 1);
+    if section_span(&text, section).is_none() {
         let at = text.rfind("</labwc_config>").unwrap_or(text.len());
-        text.insert_str(at, "  <keyboard>\n  </keyboard>\n");
+        text.insert_str(at, &format!("  {open_s}\n  </{section}>\n"));
     }
     for (tag, value) in values {
-        let (inner, end) = keyboard_span(&text).expect("keyboard element exists");
+        let (inner, end) = section_span(&text, section).expect("section element exists");
         let open = format!("<{tag}>");
         let close = format!("</{tag}>");
         let section = &text[inner..end];

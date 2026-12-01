@@ -28,10 +28,10 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(14)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
+        .margin_top(20)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
         .build();
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let header = ui::page_header("About this computer", "Hardware and system parameters.");
@@ -94,31 +94,39 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
 /// One titled group: names on the left, selectable values on the right.
 fn group(title: &str, rows: &[(String, String)]) -> gtk::Widget {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let t = gtk::Label::builder().label(title).xalign(0.0).build();
-    t.add_css_class("heading");
+    let t = gtk::Label::builder().label(title.to_uppercase()).xalign(0.0).build();
+    t.add_css_class("section-title");
     b.append(&t);
     let grid = gtk::Grid::builder()
         .row_spacing(6)
         .column_spacing(18)
         .margin_start(12)
         .margin_end(12)
-        .margin_top(8)
-        .margin_bottom(8)
+        .margin_top(10)
+        .margin_bottom(10)
         .build();
     for (i, (k, v)) in rows.iter().enumerate() {
         let key = gtk::Label::builder().label(k).xalign(0.0).yalign(0.0).width_chars(18).build();
         key.add_css_class("dim-label");
         let val = gtk::Label::builder()
             .label(v)
-            .xalign(0.0)
+            .xalign(1.0)
+            .justify(gtk::Justification::Right)
             .wrap(true)
             .selectable(true)
             .hexpand(true)
             .build();
+        // figures (sizes, counts, frequencies, times) read as data
+        if v.starts_with(|c: char| c.is_ascii_digit()) {
+            val.add_css_class("value");
+            val.add_css_class("number");
+        }
         grid.attach(&key, 0, i as i32, 1, 1);
         grid.attach(&val, 1, i as i32, 1, 1);
     }
-    let frame = gtk::Frame::builder().child(&grid).build();
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.add_css_class("group-frame");
+    frame.append(&grid);
     b.append(&frame);
     b.upcast()
 }
