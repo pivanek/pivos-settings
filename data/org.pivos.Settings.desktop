@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=PivOS Settings
+Comment=Displays, appearance, keyboard, language, network, sound and diagnostics
+Exec=pivos-settings
+Icon=org.pivos.Settings
+Categories=Settings;
+# named after the app id, so labwc and panels match windows to this entry and its icon
+StartupWMClass=org.pivos.Settings
+Keywords=display;monitor;theme;appearance;keyboard;layout;language;wifi;network;vpn;sound;volume;diagnostics;
