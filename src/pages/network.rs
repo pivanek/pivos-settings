@@ -13,6 +13,8 @@ use crate::ui;
 pub const PAGE: Page = Page {
     id: "network",
     title: "Network",
+    section: super::Section::Network,
+    icon: "network-wireless-symbolic",
     keywords: &[
         "WiFi", "Wireless", "WLAN", "Ethernet", "Wired", "Internet", "Password", "Hidden network",
         "VPN", "WireGuard", "OpenVPN", "IP address", "NetworkManager", "nmtui",

@@ -16,6 +16,8 @@ use crate::ui;
 pub const PAGE: Page = Page {
     id: "sound",
     title: "Sound",
+    section: super::Section::Desktop,
+    icon: "audio-volume-high-symbolic",
     keywords: &[
         "Audio", "Volume", "Output", "Speakers", "Headphones", "HDMI", "Input", "Microphone",
         "Mute", "Applications", "Profile", "PipeWire", "Bluetooth headphones",

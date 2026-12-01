@@ -12,6 +12,8 @@ use crate::ui;
 pub const PAGE: Page = Page {
     id: "appearance",
     title: "Appearance",
+    section: super::Section::Desktop,
+    icon: "preferences-desktop-appearance-symbolic",
     keywords: &[
         "Theme", "Dark", "Light", "Dark mode", "Colours", "Colors", "Palette", "Accent",
         "Background colour", "Custom theme", "Window colours", "Panel", "Terminal colours",

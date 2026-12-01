@@ -12,6 +12,8 @@ use crate::{sysinfo, ui};
 pub const PAGE: Page = Page {
     id: "about",
     title: "About",
+    section: super::Section::System,
+    icon: "computer-symbolic",
     keywords: &[
         "Device", "Computer", "Hostname", "Model", "Motherboard", "BIOS", "Firmware", "UEFI",
         "System", "Version", "Kernel", "Uptime", "Processor", "CPU", "Cores", "Threads",

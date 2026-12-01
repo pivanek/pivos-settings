@@ -189,16 +189,8 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
         keywords: &'static [&'static str],
     }
     let mut rows = Vec::new();
+    let mut sections = std::collections::HashMap::new();
     for page in pages {
-        let b = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(2)
-            .margin_top(6)
-            .margin_bottom(6)
-            .margin_start(6)
-            .margin_end(6)
-            .build();
-        b.append(&gtk::Label::builder().label(page.title).xalign(0.0).build());
         let sub = gtk::Label::builder()
             .xalign(0.0)
             .visible(false)
@@ -207,10 +199,54 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
             .build();
         sub.add_css_class("dim-label");
         sub.add_css_class("caption");
-        b.append(&sub);
-        let row = gtk::ListBoxRow::builder().child(&b).name(page.id).build();
+        let row = if page.id == pages::CARD {
+            computer_card(&sub)
+        } else {
+            sections.insert(page.id.to_string(), page.section);
+            page_row(page, &sub)
+        };
+        row.set_widget_name(page.id);
         list.append(&row);
         rows.push(Row { row, sub, title: page.title, keywords: page.keywords });
+    }
+
+    // a group title above the first shown row of each section (hidden rows are skipped,
+    // so the titles stay right while searching)
+    {
+        let weak = list.downgrade();
+        list.set_header_func(move |row, _| {
+            let section = |r: &gtk::ListBoxRow| sections.get(r.widget_name().as_str()).copied();
+            let Some(mine) = section(row) else {
+                row.set_header(None::<&gtk::Widget>);
+                return;
+            };
+            let mut prev = None;
+            if let Some(list) = weak.upgrade() {
+                let mut i = row.index() - 1;
+                while i >= 0 {
+                    match list.row_at_index(i) {
+                        Some(r) if r.is_visible() => {
+                            prev = Some(r);
+                            break;
+                        }
+                        _ => i -= 1,
+                    }
+                }
+            }
+            if prev.as_ref().and_then(section) == Some(mine) {
+                row.set_header(None::<&gtk::Widget>);
+            } else {
+                let h = gtk::Label::builder()
+                    .label(mine.title().to_uppercase())
+                    .xalign(0.0)
+                    .margin_top(14)
+                    .margin_bottom(4)
+                    .margin_start(14)
+                    .build();
+                h.add_css_class("section-title");
+                row.set_header(Some(&h));
+            }
+        });
     }
     let rows = std::rc::Rc::new(rows);
 
@@ -248,6 +284,7 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
                 }
             }
             empty.set_visible(first.is_none());
+            list.invalidate_headers();
             // keep the shown page if it still matches, otherwise show the first match
             let selected_visible = list.selected_row().is_some_and(|r| r.is_visible());
             if !selected_visible {
@@ -283,13 +320,74 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
     }
     win.add_controller(shortcuts);
 
-    let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(200).build();
+    let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(216).build();
     b.add_css_class("rail");
     b.append(&brand());
     b.append(&search);
     b.append(&list);
     b.append(&empty);
     b
+}
+
+/// A sidebar row: the page's icon and title, the search hits under the title.
+fn page_row(page: &pages::Page, sub: &gtk::Label) -> gtk::ListBoxRow {
+    let b = gtk::Box::builder()
+        .spacing(10)
+        .margin_top(5)
+        .margin_bottom(5)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    let icon = gtk::Image::from_icon_name(page.icon);
+    icon.set_valign(gtk::Align::Start);
+    icon.add_css_class("rail-icon");
+    let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    texts.append(&gtk::Label::builder().label(page.title).xalign(0.0).build());
+    texts.append(sub);
+    b.append(&icon);
+    b.append(&texts);
+    gtk::ListBoxRow::builder().child(&b).build()
+}
+
+/// The first row: this computer (host name, system, user); opens About.
+fn computer_card(sub: &gtk::Label) -> gtk::ListBoxRow {
+    let b = gtk::Box::builder()
+        .spacing(10)
+        .margin_top(8)
+        .margin_bottom(8)
+        .margin_start(6)
+        .margin_end(6)
+        .build();
+    let tile = gtk::Image::from_icon_name("computer-symbolic");
+    tile.set_pixel_size(20);
+    tile.set_valign(gtk::Align::Center);
+    tile.add_css_class("card-tile");
+    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).valign(gtk::Align::Center).build();
+    let host = glib::host_name().to_string();
+    let name = gtk::Label::builder()
+        .label(&host)
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(18)
+        .tooltip_text(&host)
+        .build();
+    name.add_css_class("heading");
+    let meta = gtk::Label::builder()
+        .label(format!("PivOS · {}", glib::user_name().to_string_lossy()))
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .build();
+    meta.add_css_class("dim-label");
+    meta.add_css_class("caption");
+    texts.append(&name);
+    texts.append(&meta);
+    texts.append(sub);
+    b.append(&tile);
+    b.append(&texts);
+    let row = gtk::ListBoxRow::builder().child(&b).build();
+    row.add_css_class("computer-card");
+    row.set_tooltip_text(Some("About this computer"));
+    row
 }
 
 thread_local! {
@@ -456,7 +554,7 @@ pub fn watch(
 /// Opens a terminal running `script` (for steps that need sudo); it waits for Enter.
 pub fn open_terminal(script: &str) -> Result<(), String> {
     let wrapped = format!("{script}; echo; read -rp 'Done. Press Enter to close.' _");
-    for term in ["foot", "alacritty"] {
+    for term in ["xdg-terminal-exec", "foot", "alacritty"] {
         let ok = std::process::Command::new(term)
             .args(["-e", "sh", "-c", &wrapped])
             .spawn()
