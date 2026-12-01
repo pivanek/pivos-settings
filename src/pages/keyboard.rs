@@ -101,14 +101,13 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&test);
     page.append(&g);
 
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let buttons = ui::footer();
     let apply = gtk::Button::with_label("Apply");
     apply.add_css_class("suggested-action");
     let reload = gtk::Button::with_label("Reload");
     buttons.append(&reload);
     buttons.append(&apply);
     buttons.append(&ui.status);
-    page.append(&buttons);
 
     load(&ui);
     {
@@ -127,7 +126,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         let win = win.clone();
         ui.add.clone().connect_clicked(move |_| add_dialog(&ui, &win));
     }
-    scroll.upcast()
+    ui::with_footer(&scroll, &buttons)
 }
 
 fn select(dd: &gtk::DropDown, items: &[(&str, &str)], options: &[String]) {
@@ -184,17 +183,17 @@ fn fill_list(ui: &Rc<Ui>) {
             .hexpand(true)
             .build();
         row.append(&name);
-        let btn = |label: &str, tip: &str, enabled: bool| {
-            let b = gtk::Button::with_label(label);
+        let btn = |icon: &str, tip: &str, enabled: bool| {
+            let b = gtk::Button::from_icon_name(icon);
             b.set_tooltip_text(Some(tip));
             b.set_sensitive(enabled);
             b.add_css_class("flat");
             row.append(&b);
             b
         };
-        let up = btn("↑", "Move up", i > 0);
-        let down = btn("↓", "Move down", i + 1 < n);
-        let remove = btn("✕", "Remove", n > 1);
+        let up = btn("go-up-symbolic", "Move up", i > 0);
+        let down = btn("go-down-symbolic", "Move down", i + 1 < n);
+        let remove = btn("list-remove-symbolic", "Remove", n > 1);
         for (b, delta) in [(&up, -1isize), (&down, 1)] {
             let ui = ui.clone();
             b.connect_clicked(move |_| {
@@ -307,7 +306,10 @@ fn save(ui: &Rc<Ui>) {
         })
         .and_then(|()| labwc::reconfigure());
     match result {
-        Ok(()) => ui::set_status(&ui.status, "Applied.", false),
+        Ok(()) => {
+            ui::set_status(&ui.status, "", false);
+            ui::log(ui::Event::Ok, &format!("Keyboard applied: {}", vars[0].1));
+        }
         Err(e) => ui::set_status(&ui.status, &e, true),
     }
 }

@@ -270,8 +270,11 @@ fn volume_control(ui: &Rc<Ui>, kind: &'static str, target: &str, vol: u32, mute:
     scale.set_value(vol as f64);
     scale.set_draw_value(true);
     scale.set_value_pos(gtk::PositionType::Right);
-    scale.add_mark(100.0, gtk::PositionType::Bottom, Some("100 %"));
-    let mute_btn = gtk::ToggleButton::with_label("Mute");
+    scale.add_mark(100.0, gtk::PositionType::Bottom, None);
+    let mute_btn = gtk::ToggleButton::builder()
+        .icon_name("audio-volume-muted-symbolic")
+        .tooltip_text("Mute")
+        .build();
     mute_btn.set_active(mute);
     mute_btn.set_valign(gtk::Align::Center);
     let touched: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<!-- PivOS Settings: a gear with a beer mug. Drawn in code (scratch generator), no raster source. -->
+<path d="M115.59,70.52 L124.97,75.23 L119.93,90.75 L109.57,89.05 L101.91,99.60 L106.73,108.93 L93.53,118.52 L86.14,111.05 L73.74,115.08 L72.16,125.46 L55.84,125.46 L54.26,115.08 L41.86,111.05 L34.47,118.52 L21.27,108.93 L26.09,99.60 L18.43,89.05 L8.07,90.75 L3.03,75.23 L12.41,70.52 L12.41,57.48 L3.03,52.77 L8.07,37.25 L18.43,38.95 L26.09,28.40 L21.27,19.07 L34.47,9.48 L41.86,16.95 L54.26,12.92 L55.84,2.54 L72.16,2.54 L73.74,12.92 L86.14,16.95 L93.53,9.48 L106.73,19.07 L101.91,28.40 L109.57,38.95 L119.93,37.25 L124.97,52.77 L115.59,57.48 Z" fill="#1B212B" stroke="#30363D" stroke-width="2"/>
+<circle cx="64" cy="64" r="42" fill="#0D1117"/>
+<path d="M76,57.44 h6.336 a5.184,5.184 0 0 1 5.184,5.184 v10.56 a5.184,5.184 0 0 1 -5.184,5.184 h-6.336" fill="none" stroke="#D9901A" stroke-width="4.68" stroke-linejoin="round"/>
+<rect x="42" y="44" width="36" height="48" rx="4.32" fill="#F2B134"/>
+<rect x="64.32" y="44" width="13.68" height="48" rx="4.32" fill="#D9901A" opacity="0.55"/>
+<rect x="52.80" y="59.84" width="2.52" height="24.00" rx="1.26" fill="#FFF3C4" opacity="0.55"/>
+<rect x="60.00" y="59.84" width="2.52" height="24.00" rx="1.26" fill="#FFF3C4" opacity="0.55"/>
+<circle cx="48.48" cy="50.46" r="7.44" fill="#F7F3E8"/>
+<circle cx="58.20" cy="45.86" r="7.44" fill="#F7F3E8"/>
+<circle cx="69.00" cy="49.46" r="7.44" fill="#F7F3E8"/>
+<circle cx="77.28" cy="52.66" r="7.44" fill="#F7F3E8"/>
+<rect x="42" y="47.72" width="36" height="9.00" fill="#F7F3E8"/>
+</svg>

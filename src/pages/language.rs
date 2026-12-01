@@ -46,7 +46,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         more: gtk::DropDown::builder().enable_search(true).build(),
         install: gtk::Button::with_label("Install…"),
         status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
-        logout: gtk::Button::builder().label("Log out now").visible(false).build(),
+        logout: gtk::Button::builder().label("Log out now").visible(false).margin_start(24).css_classes(["destructive-action"]).build(),
     });
     ui.preview.add_css_class("dim-label");
     // the search in the long list matches the shown names
@@ -77,7 +77,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&hint);
     page.append(&g);
 
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let buttons = ui::footer();
     let reload = gtk::Button::with_label("Reload");
     let apply = gtk::Button::with_label("Apply");
     apply.add_css_class("suggested-action");
@@ -85,7 +85,6 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     buttons.append(&apply);
     buttons.append(&ui.status);
     buttons.append(&ui.logout);
-    page.append(&buttons);
 
     load(&ui);
     for dd in [&ui.lang, &ui.formats] {
@@ -128,7 +127,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
             }
         });
     }
-    scroll.upcast()
+    ui::with_footer(&scroll, &buttons)
 }
 
 fn load(ui: &Rc<Ui>) {

@@ -28,6 +28,7 @@ fn text_view() -> (gtk::ScrolledWindow, gtk::TextView) {
     let view = gtk::TextView::builder()
         .editable(false)
         .monospace(true)
+        .css_classes(["mono"])
         .wrap_mode(gtk::WrapMode::WordChar)
         .left_margin(8)
         .right_margin(8)
@@ -46,10 +47,10 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(10)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
+        .margin_top(20)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
         .build();
     page.append(&ui::page_header(
         "Diagnostics",
@@ -62,13 +63,17 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let copy = gtk::Button::with_label("Copy report");
     let save = gtk::Button::with_label("Save report");
     let live = gtk::ToggleButton::with_label("Live event log");
-    let status = gtk::Label::builder().xalign(0.0).hexpand(true).ellipsize(gtk::pango::EllipsizeMode::Middle).build();
+    let status = gtk::Label::builder().xalign(0.0).hexpand(true).wrap(true).build();
     status.add_css_class("dim-label");
+    status.set_visible(false);
+    // shown only while it says something
+    status.connect_label_notify(|l| l.set_visible(!l.label().is_empty()));
     for w in [refresh.upcast_ref::<gtk::Widget>(), copy.upcast_ref(), save.upcast_ref(), live.upcast_ref()] {
         buttons.append(w);
     }
-    buttons.append(&status);
     page.append(&buttons);
+    // its own line under the tools, so it never gets squeezed next to them
+    page.append(&status);
 
     let (report_scroll, report_view) = text_view();
     let (live_scroll, live_view) = text_view();

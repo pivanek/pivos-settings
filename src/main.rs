@@ -8,6 +8,10 @@
 //!   pivos-settings displays apply     apply the saved layout (run from labwc autostart)
 //!   pivos-settings diag               print the display diagnostics report
 //!   pivos-settings about              print information about this computer
+//!   pivos-settings theme list         palettes, * marks the applied one
+//!   pivos-settings theme apply NAME   apply a palette to the whole desktop
+//!   pivos-settings theme export NAME FILE / theme import FILE   share palettes as JSON
+//!   pivos-settings theme ensure       write the theme files once (labwc autostart)
 
 mod audio;
 mod diag;
@@ -18,13 +22,14 @@ mod net;
 mod pages;
 mod search;
 mod sysinfo;
+mod theme;
 mod ui;
 mod xkb;
 mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -56,6 +61,56 @@ fn main() -> ExitCode {
             print!("{}", sysinfo::as_text(&sysinfo::collect()));
             ExitCode::SUCCESS
         }
+        ["theme", "list"] => {
+            let cur = theme::current().name;
+            for p in theme::builtin().into_iter().chain(theme::custom()) {
+                let mark = if p.name == cur { "*" } else { " " };
+                println!("{mark} {} ({})", p.name, if p.dark { "dark" } else { "light" });
+            }
+            ExitCode::SUCCESS
+        }
+        ["theme", "apply", name] => {
+            let found = theme::builtin()
+                .into_iter()
+                .chain(theme::custom())
+                .find(|p| p.name.eq_ignore_ascii_case(name));
+            match found.map(|p| theme::apply(&p)) {
+                Some(Ok(notes)) => {
+                    println!("applied {name}");
+                    for n in notes {
+                        println!("note: {n}");
+                    }
+                    ExitCode::SUCCESS
+                }
+                Some(Err(e)) => fail(&e),
+                None => fail(&format!("no palette called {name} (see: pivos-settings theme list)")),
+            }
+        }
+        ["theme", "export", name, file] => {
+            let found = theme::builtin()
+                .into_iter()
+                .chain(theme::custom())
+                .find(|p| p.name.eq_ignore_ascii_case(name));
+            match found.map(|p| theme::export(&p, std::path::Path::new(file))) {
+                Some(Ok(())) => ExitCode::SUCCESS,
+                Some(Err(e)) => fail(&e),
+                None => fail(&format!("no palette called {name}")),
+            }
+        }
+        ["theme", "import", file] => match theme::import(std::path::Path::new(file)) {
+            Ok(p) => {
+                println!("imported {}", p.name);
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(&e),
+        },
+        ["theme", "ensure"] => match theme::ensure() {
+            Ok(msg) => {
+                println!("{msg}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(&e),
+        },
         ["-h" | "--help"] => {
             println!("{USAGE}");
             ExitCode::SUCCESS

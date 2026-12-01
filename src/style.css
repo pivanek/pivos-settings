@@ -1,0 +1,247 @@
+/* PivOS Settings: dark-first working surface. Graphite ground, panels split by
+   1 px seams, values in a monospaced face, syntax-derived colours for state only.
+   Fonts come with gtk4 (adwaita-fonts); DejaVu is the fallback. */
+
+/* tokens */
+@define-color pv_ground   #0D1117;
+@define-color pv_panel    #151A22;
+@define-color pv_elevated #1B212B;
+@define-color pv_seam     #262C36;
+@define-color pv_seam_hi  #30363D;
+@define-color pv_muted    #8B949E;
+@define-color pv_text     #E6EDF3;
+@define-color pv_keyword  #79C0FF;
+@define-color pv_primary  #1F6FEB;
+@define-color pv_string   #56D364;
+@define-color pv_number   #C678DD;
+@define-color pv_warning  #E3B341;
+@define-color pv_danger   #F85149;
+/* derived; the applied palette replaces this whole block at runtime (theme.rs) */
+@define-color pv_primary_edge  #388BFD;
+@define-color pv_primary_hover #2F81F7;
+@define-color pv_on_primary    #FFFFFF;
+@define-color pv_knob          #E6EDF3;
+@define-color pv_hover         #222A35;
+@define-color pv_pressed       #28313D;
+@define-color pv_edge_hover    #3B434F;
+
+/* the base theme's own colours, so stock widgets follow */
+@define-color window_bg_color @pv_ground;
+@define-color window_fg_color @pv_text;
+@define-color view_bg_color @pv_panel;
+@define-color view_fg_color @pv_text;
+@define-color card_bg_color @pv_panel;
+@define-color card_fg_color @pv_text;
+@define-color popover_bg_color @pv_elevated;
+@define-color popover_fg_color @pv_text;
+@define-color dialog_bg_color @pv_panel;
+@define-color dialog_fg_color @pv_text;
+@define-color headerbar_bg_color @pv_ground;
+@define-color headerbar_fg_color @pv_text;
+@define-color sidebar_bg_color @pv_ground;
+@define-color sidebar_fg_color @pv_text;
+@define-color accent_bg_color @pv_primary;
+@define-color accent_fg_color @pv_on_primary;
+@define-color accent_color @pv_keyword;
+@define-color destructive_bg_color @pv_danger;
+@define-color destructive_color @pv_danger;
+@define-color success_color @pv_string;
+@define-color warning_color @pv_warning;
+@define-color error_color @pv_danger;
+@define-color borders @pv_seam;
+
+window, window.background, dialog {
+  background-color: @pv_ground;
+  color: @pv_text;
+  font-family: "Adwaita Sans", "DejaVu Sans", sans-serif;
+  font-size: 10.5pt;
+}
+
+headerbar, .titlebar {
+  background: @pv_ground;
+  color: @pv_text;
+  box-shadow: none;
+  border-bottom: 1px solid @pv_seam;
+  min-height: 36px;
+}
+headerbar .title { font-weight: 600; }
+
+separator { background-color: @pv_seam; min-width: 1px; min-height: 1px; }
+
+selection, text selection, label selection {
+  background-color: alpha(@pv_primary, 0.55);
+  color: @pv_on_primary;
+}
+
+tooltip, tooltip.background {
+  background-color: @pv_elevated;
+  color: @pv_text;
+  border: 1px solid @pv_seam_hi;
+  border-radius: 4px;
+}
+
+scrollbar slider { background-color: @pv_seam_hi; min-width: 6px; min-height: 6px; border-radius: 3px; }
+scrollbar slider:hover { background-color: @pv_muted; }
+
+/* ---- text roles ---- */
+.page-title {
+  font-family: "Adwaita Mono", "DejaVu Sans Mono", monospace;
+  font-size: 1.55em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.dim-label { color: @pv_muted; opacity: 1; }
+.caption { font-size: 0.85em; }
+.section-title {
+  font-family: "Adwaita Mono", "DejaVu Sans Mono", monospace;
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: @pv_muted;
+}
+.value, .value label, .mono, textview.mono, textview.mono text, spinbutton text {
+  font-family: "Adwaita Mono", "DejaVu Sans Mono", monospace;
+  font-feature-settings: "tnum";
+}
+.number { color: @pv_number; }
+.ok-text { color: @pv_string; }
+.warning-text { color: @pv_warning; }
+.error-text { color: @pv_danger; }
+.heading { font-weight: 600; }
+
+/* ---- panels ---- */
+.group-frame {
+  background-color: @pv_panel;
+  border: 1px solid @pv_seam;
+  border-radius: 4px;
+  box-shadow: none;
+}
+frame > border { border: 1px solid @pv_seam; border-radius: 4px; }
+
+textview, textview text { background-color: @pv_panel; color: @pv_text; }
+textview.mono { font-size: 0.92em; }
+
+/* ---- sidebar ---- */
+.rail { background-color: @pv_ground; }
+.rail list, .rail row { background-color: transparent; }
+.navigation-sidebar row {
+  border-radius: 4px;
+  margin: 1px 6px;
+  color: @pv_muted;
+}
+.navigation-sidebar row:hover { background-color: alpha(@pv_elevated, 0.7); color: @pv_text; }
+.navigation-sidebar row:selected {
+  background-color: @pv_elevated;
+  color: @pv_keyword;
+}
+.navigation-sidebar row:selected .caption { color: @pv_muted; }
+
+/* ---- activity column ---- */
+.activity { background-color: @pv_ground; }
+.activity row { background-color: transparent; padding: 0; }
+.activity .time { color: @pv_muted; font-size: 0.85em; }
+.dot { min-width: 8px; min-height: 8px; border-radius: 4px; background-color: @pv_muted; }
+.dot.ok { background-color: @pv_string; }
+.dot.info { background-color: @pv_keyword; }
+.dot.warn { background-color: @pv_warning; }
+.dot.error { background-color: @pv_danger; }
+
+/* ---- controls ---- */
+button {
+  border-radius: 4px;
+  border: 1px solid @pv_seam_hi;
+  background: @pv_elevated;
+  color: @pv_text;
+  box-shadow: none;
+  padding: 5px 14px;
+  min-height: 24px;
+}
+button:hover { background: @pv_hover; border-color: @pv_edge_hover; }
+button:active, button:checked { background: @pv_pressed; }
+button:disabled { color: alpha(@pv_muted, 0.6); background: @pv_panel; border-color: @pv_seam; }
+button:focus-visible { outline: 2px solid @pv_keyword; outline-offset: 1px; }
+button.flat { background: transparent; border-color: transparent; }
+button.flat:hover { background: @pv_elevated; border-color: @pv_seam_hi; }
+button.image-button { padding: 5px 8px; }
+
+button.suggested-action {
+  background: @pv_primary;
+  border-color: @pv_primary_edge;
+  color: @pv_on_primary;
+  font-weight: 600;
+}
+button.suggested-action:hover { background: @pv_primary_hover; }
+button.suggested-action:disabled { background: alpha(@pv_primary, 0.35); color: alpha(@pv_on_primary, 0.6); }
+
+/* destructive: outline only, dashed, kept apart from its neighbours in code */
+button.destructive-action {
+  background: transparent;
+  color: @pv_danger;
+  border: 1px dashed @pv_danger;
+  font-weight: 500;
+}
+button.destructive-action:hover { background: alpha(@pv_danger, 0.12); border-style: solid; }
+
+togglebutton:checked, button.toggle:checked {
+  background: alpha(@pv_warning, 0.16);
+  border-color: @pv_warning;
+  color: @pv_warning;
+}
+
+entry, spinbutton, dropdown > button, searchentry, passwordentry {
+  background: @pv_ground;
+  border: 1px solid @pv_seam_hi;
+  border-radius: 4px;
+  color: @pv_text;
+  box-shadow: none;
+}
+entry:focus-within, spinbutton:focus-within, searchentry:focus-within, passwordentry:focus-within {
+  border-color: @pv_keyword;
+  outline: 1px solid @pv_keyword;
+  outline-offset: -1px;
+}
+spinbutton button { border: none; background: transparent; border-left: 1px solid @pv_seam; border-radius: 0; }
+dropdown > button { padding: 4px 10px; }
+dropdown > button:hover { border-color: @pv_edge_hover; }
+entry placeholder, searchentry placeholder { color: @pv_muted; }
+
+popover > contents, popover > arrow {
+  background-color: @pv_elevated;
+  border: 1px solid @pv_seam_hi;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px alpha(#000000, 0.45);
+}
+popover listview row:selected, popover row:selected { background-color: alpha(@pv_primary, 0.35); }
+
+switch {
+  background: @pv_seam_hi;
+  border: 1px solid @pv_seam_hi;
+  border-radius: 12px;
+}
+switch:checked { background: @pv_primary; border-color: @pv_primary_edge; }
+switch slider { background: @pv_knob; border-radius: 10px; box-shadow: none; border: none; }
+
+checkbutton check { background: @pv_ground; border: 1px solid @pv_seam_hi; border-radius: 3px; }
+checkbutton check:checked { background: @pv_primary; border-color: @pv_primary_edge; color: @pv_on_primary; }
+
+scale trough { background: @pv_seam_hi; min-height: 4px; border-radius: 2px; }
+scale highlight { background: @pv_keyword; border-radius: 2px; }
+scale slider { background: @pv_knob; border: 2px solid @pv_ground; min-width: 14px; min-height: 14px; border-radius: 8px; box-shadow: none; }
+scale value { font-family: "Adwaita Mono", monospace; font-feature-settings: "tnum"; color: @pv_number; min-width: 3.5em; }
+scale marks, scale mark { color: @pv_muted; }
+
+list, listview { background-color: transparent; }
+.boxed { background-color: @pv_panel; border: 1px solid @pv_seam; border-radius: 4px; }
+.boxed row:hover { background-color: alpha(@pv_elevated, 0.6); }
+
+/* ---- appearance: palette cards ---- */
+button.palette-card {
+  padding: 8px;
+  background: transparent;
+  border: 1px solid @pv_seam;
+}
+button.palette-card:hover { background: @pv_elevated; border-color: @pv_edge_hover; }
+button.palette-card.selected { border: 2px solid @pv_keyword; padding: 7px; }
+.swatch { border: 1px solid @pv_seam; border-radius: 4px; }
+button.destructive-action:disabled { color: alpha(@pv_muted, 0.6); border-color: @pv_seam; background: transparent; }
+.brand { font-family: "Adwaita Mono", "DejaVu Sans Mono", monospace; font-weight: 600; letter-spacing: -0.01em; }

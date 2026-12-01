@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::Page;
 use crate::displays::{self, Config, Output, OutputConf, TRANSFORMS};
-use crate::{ui, xprimary};
+use crate::{theme, ui, xprimary};
 
 pub const PAGE: Page = Page {
     id: "displays",
@@ -27,6 +27,11 @@ pub const PAGE: Page = Page {
 const CONFIRM_SECONDS: u32 = 15;
 const SNAP_PX: f64 = 18.0; // snapping distance in screen pixels of the preview
 const PREVIEW_PAD: f64 = 24.0;
+
+/// Sets a palette colour (theme.rs) as the cairo source.
+fn rgb(cr: &gtk::cairo::Context, c: theme::Rgb, a: f64) {
+    cr.set_source_rgba(c.0, c.1, c.2, a);
+}
 
 /// Maps layout coordinates to the preview widget.
 #[derive(Clone, Copy)]
@@ -69,7 +74,7 @@ struct Ui {
     pos_x: gtk::SpinButton,
     pos_y: gtk::SpinButton,
     vrr: gtk::Switch,
-    primary: gtk::CheckButton,
+    primary: gtk::Switch,
     problems: gtk::Label,
     status: gtk::Label,
     apply: gtk::Button,
@@ -79,10 +84,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(12)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
+        .margin_top(20)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
         .build();
     page.append(&ui::page_header(
         "Displays",
@@ -91,7 +96,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     ));
 
     let area = gtk::DrawingArea::builder().content_height(220).hexpand(true).build();
-    let frame = gtk::Frame::builder().child(&area).build();
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.add_css_class("group-frame");
+    frame.set_overflow(gtk::Overflow::Hidden);
+    frame.append(&area);
     page.append(&frame);
 
     let problems = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
@@ -123,17 +131,17 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         pos_x: spin(-16384.0, 16384.0, 10.0, 0),
         pos_y: spin(-16384.0, 16384.0, 10.0, 0),
         vrr: gtk::Switch::builder().halign(gtk::Align::Start).build(),
-        primary: gtk::CheckButton::with_label("Primary display for games (X11)"),
+        primary: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         problems,
         status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
         apply: gtk::Button::with_label("Apply"),
     });
 
     // ---- form ----
-    let grid = gtk::Grid::builder().row_spacing(8).column_spacing(12).halign(gtk::Align::Start).build();
+    let grid = gtk::Grid::builder().row_spacing(8).column_spacing(24).hexpand(true).build();
     let mut row = 0;
     let mut add = |label: &str, w: &gtk::Widget| {
-        let l = gtk::Label::builder().label(label).xalign(1.0).build();
+        let l = gtk::Label::builder().label(label).xalign(0.0).hexpand(true).build();
         grid.attach(&l, 0, row, 1, 1);
         grid.attach(w, 1, row, 1, 1);
         row += 1;
@@ -151,16 +159,16 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     pos.append(&ui.pos_y);
     add("Position", pos.upcast_ref());
     add("Adaptive sync (VRR)", ui.vrr.upcast_ref());
-    add("", ui.primary.upcast_ref());
-    page.append(&grid);
+    add("Primary display for games (X11)", ui.primary.upcast_ref());
+    // measurements read as data
+    for w in [ui.resolution.upcast_ref::<gtk::Widget>(), ui.refresh.upcast_ref()] {
+        w.add_css_class("value");
+    }
+    let (g, inner) = ui::group("Selected display");
+    inner.append(&grid);
+    page.append(&g);
 
-    let buttons = gtk::Box::builder()
-        .spacing(6)
-        .margin_top(10)
-        .margin_bottom(12)
-        .margin_start(18)
-        .margin_end(18)
-        .build();
+    let buttons = ui::footer();
     let reload = gtk::Button::with_label("Reload");
     ui.apply.add_css_class("suggested-action");
     buttons.append(&reload);
@@ -175,20 +183,11 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
         .build();
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    outer.append(&scroll);
-    outer.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    outer.append(&buttons);
-    outer.upcast()
+    ui::with_footer(&scroll, &buttons)
 }
 
 fn set_status(ui: &Ui, text: &str, error: bool) {
-    ui.status.set_text(text);
-    if error {
-        ui.status.add_css_class("error-text");
-    } else {
-        ui.status.remove_css_class("error-text");
-    }
+    ui::set_status(&ui.status, text, error);
 }
 
 /// Reads the outputs from the compositor; the primary flag from the saved
@@ -425,7 +424,7 @@ fn connect(ui: &Rc<Ui>, reload: &gtk::Button) {
         edit(&u, |c| c.adaptive_sync = v);
     });
     let u = ui.clone();
-    ui.primary.connect_toggled(move |b| {
+    ui.primary.connect_active_notify(move |b| {
         if u.updating.get() {
             return;
         }
@@ -495,9 +494,26 @@ fn draw(ui: &Rc<Ui>, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, 
     let st = ui.state.borrow();
     let view = ui.frozen_view.get().or_else(|| compute_view(&st.confs, w, h));
     ui.view.set(view);
-    let fg = area.color();
+    let _ = area;
+    let t = theme::tokens();
+    // the layout canvas: ground with a 1 px dot grid every 24 px
+    rgb(cr, t.ground, 1.0);
+    let _ = cr.paint();
+    rgb(cr, t.seam, 1.0);
+    let mut gx = 12.0;
+    while gx < w {
+        let mut gy = 12.0;
+        while gy < h {
+            cr.rectangle(gx, gy, 1.0, 1.0);
+            gy += 24.0;
+        }
+        gx += 24.0;
+    }
+    let _ = cr.fill();
     let Some(v) = view else {
-        cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, 0.6);
+        rgb(cr, t.muted, 1.0);
+        cr.select_font_face("Adwaita Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+        cr.set_font_size(13.0);
         cr.move_to(PREVIEW_PAD, h / 2.0);
         let _ = cr.show_text(if st.outputs.is_empty() { "No displays found" } else { "All displays are off" });
         return;
@@ -506,44 +522,43 @@ fn draw(ui: &Rc<Ui>, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, 
         let (x, y, rw, rh) = rect(c);
         let (sx, sy, sw, sh) = (v.off_x + x * v.scale, v.off_y + y * v.scale, rw * v.scale, rh * v.scale);
         let selected = i == st.selected;
-        if selected {
-            cr.set_source_rgba(0.21, 0.52, 0.89, 0.85);
-        } else {
-            cr.set_source_rgba(0.5, 0.5, 0.55, 0.45);
-        }
+        rgb(cr, if selected { t.elevated } else { t.panel }, 1.0);
         cr.rectangle(sx + 1.0, sy + 1.0, sw - 2.0, sh - 2.0);
         let _ = cr.fill_preserve();
-        cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, if selected { 0.9 } else { 0.4 });
+        rgb(cr, if selected { t.keyword } else { t.seam_hi }, 1.0);
         cr.set_line_width(if selected { 2.0 } else { 1.0 });
         let _ = cr.stroke();
 
         // labels, centered
         let lines = [
             c.name.clone(),
-            format!("{}×{} @ {:.0} Hz", c.width, c.height, c.refresh),
-            if c.primary { "★ primary (games)".into() } else { String::new() },
+            format!("{}×{}", c.width, c.height),
+            format!("{:.0} Hz", c.refresh),
+            if c.primary { "primary for games".into() } else { String::new() },
         ];
-        cr.set_source_rgba(1.0, 1.0, 1.0, 0.95);
-        if !selected {
-            cr.set_source_rgba(fg.red() as f64, fg.green() as f64, fg.blue() as f64, 0.95);
-        }
-        cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
-        let mut ty = sy + sh / 2.0 - 14.0;
+        cr.select_font_face("Adwaita Mono", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Bold);
+        let mut ty = sy + sh / 2.0 - 22.0;
         for (n, line) in lines.iter().enumerate().filter(|(_, l)| !l.is_empty()) {
             let size = if n == 0 { 14.0 } else { 11.0 };
             cr.set_font_size(size);
             // shrink to fit narrow (portrait) displays
             if let Ok(ext) = cr.text_extents(line) {
                 if ext.width() > sw - 8.0 {
-                    cr.set_font_size((size * (sw - 8.0) / ext.width()).max(6.0));
+                    cr.set_font_size((size * (sw - 8.0) / ext.width()).max(9.0));
                 }
+            }
+            // name in text colour (keyword blue when selected), mode muted, primary in green
+            match n {
+                0 => rgb(cr, if selected { t.keyword } else { t.text }, 1.0),
+                1 | 2 => rgb(cr, t.muted, 1.0),
+                _ => rgb(cr, t.success, 1.0),
             }
             if let Ok(ext) = cr.text_extents(line) {
                 cr.move_to(sx + (sw - ext.width()) / 2.0, ty);
                 let _ = cr.show_text(line);
             }
             ty += 17.0;
-            cr.select_font_face("Sans", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
+            cr.select_font_face("Adwaita Mono", gtk::cairo::FontSlant::Normal, gtk::cairo::FontWeight::Normal);
         }
     }
 }
@@ -691,7 +706,10 @@ fn confirm(ui: &Rc<Ui>, new: Vec<OutputConf>, before: Vec<OutputConf>) {
                 keep_settings(&ui, &new);
             } else {
                 match displays::apply(&before, false) {
-                    Ok(()) => set_status(&ui, "Reverted to the previous settings.", false),
+                    Ok(()) => {
+                        set_status(&ui, "", false);
+                        ui::log(ui::Event::Warn, "Display settings reverted");
+                    }
                     Err(e) => set_status(&ui, &format!("Reverting failed: {e}"), true),
                 }
             }
@@ -736,7 +754,9 @@ fn keep_settings(ui: &Rc<Ui>, new: &[OutputConf]) {
     let mut msgs = Vec::new();
     let mut error = false;
     match displays::save_config(&Config { outputs: outputs.clone() }) {
-        Ok(()) => msgs.push("Saved, used at every login.".to_string()),
+        Ok(()) => {
+            ui::log(ui::Event::Ok, "Display settings kept and saved for every login");
+        }
         Err(e) => {
             msgs.push(format!("Not saved: {e}"));
             error = true;

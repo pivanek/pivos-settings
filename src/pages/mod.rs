@@ -2,6 +2,7 @@
 //! plus one line in `all()`; the window builds the sidebar and the search from this list.
 
 mod about;
+mod appearance;
 mod diagnostics;
 mod displays;
 mod keyboard;
@@ -22,5 +23,5 @@ pub struct Page {
 }
 
 pub fn all() -> Vec<Page> {
-    vec![about::PAGE, displays::PAGE, keyboard::PAGE, language::PAGE, network::PAGE, sound::PAGE, diagnostics::PAGE]
+    vec![about::PAGE, displays::PAGE, appearance::PAGE, keyboard::PAGE, language::PAGE, network::PAGE, sound::PAGE, diagnostics::PAGE]
 }

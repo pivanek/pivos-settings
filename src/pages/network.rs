@@ -135,11 +135,15 @@ fn action(ui: &Rc<Ui>, doing: &str, f: impl FnOnce() -> Result<(), String> + Sen
         return;
     }
     ui::set_status(&ui.status, doing, false);
+    let doing = doing.to_string();
     let u = ui.clone();
     ui::bg(f, move |r| {
         u.busy.set(false);
         match r {
-            Ok(()) => ui::set_status(&u.status, "", false),
+            Ok(()) => {
+                ui::set_status(&u.status, "", false);
+                ui::log(ui::Event::Ok, &format!("{}: done", doing.trim_end_matches('…')));
+            }
             Err(e) => ui::set_status(&u.status, &e, true),
         }
         refresh(&u);
@@ -175,15 +179,29 @@ fn show(ui: &Rc<Ui>, n: Net) {
             "wireguard" | "tun" => "VPN",
             other => other,
         };
-        let text = if d.connection.is_empty() {
-            format!("{kind} ({}): {}", d.name, d.state)
-        } else {
-            format!("{kind} ({}): {} — {}", d.name, d.state, d.connection)
-        };
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        row.append(&gtk::Label::builder().label(text).xalign(0.0).hexpand(true).wrap(true).build());
+        // status sheet row: device | state (coloured, mono) | connection | action
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.append(&gtk::Label::builder().label(format!("{kind} ({})", d.name)).xalign(0.0).build());
+        let connected = d.state.starts_with("connected");
+        let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
+        dot.add_css_class("dot");
+        dot.add_css_class(if connected { "ok" } else if d.state.contains("unavailable") { "error" } else { "warn" });
+        row.append(&dot);
+        let state = gtk::Label::builder().label(&d.state).xalign(0.0).build();
+        state.add_css_class("mono");
+        state.add_css_class(if connected { "ok-text" } else { "warning-text" });
+        row.append(&state);
+        let conn = gtk::Label::builder()
+            .label(&d.connection)
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        conn.add_css_class("dim-label");
+        row.append(&conn);
         if d.state.starts_with("connected") && d.kind != "wireguard" && d.kind != "tun" {
             let b = gtk::Button::with_label("Disconnect");
+            b.add_css_class("destructive-action");
             let u = ui.clone();
             let dev = d.name.clone();
             b.connect_clicked(move |_| {
@@ -229,7 +247,7 @@ fn show(ui: &Rc<Ui>, n: Net) {
         let kind = if c.kind == "wireguard" { "WireGuard" } else { "VPN" };
         let row = ui::row(&format!("{} ({kind})", c.name), &sw);
         let forget = gtk::Button::with_label("Remove");
-        forget.add_css_class("flat");
+        forget.add_css_class("destructive-action");
         let u = ui.clone();
         let uuid = c.uuid.clone();
         forget.connect_clicked(move |_| {
@@ -247,20 +265,19 @@ fn show(ui: &Rc<Ui>, n: Net) {
     *ui.last.borrow_mut() = Some(n);
 }
 
-fn bars(signal: u32) -> &'static str {
+fn signal_icon(signal: u32) -> &'static str {
     match signal {
-        75.. => "▂▄▆█",
-        50..=74 => "▂▄▆_",
-        25..=49 => "▂▄__",
-        _ => "▂___",
+        75.. => "network-wireless-signal-excellent-symbolic",
+        50..=74 => "network-wireless-signal-good-symbolic",
+        25..=49 => "network-wireless-signal-ok-symbolic",
+        _ => "network-wireless-signal-weak-symbolic",
     }
 }
 
 fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let sig = gtk::Label::builder().label(bars(w.signal)).build();
-    sig.add_css_class("mono");
-    sig.set_tooltip_text(Some(&format!("{} %", w.signal)));
+    let sig = gtk::Image::from_icon_name(signal_icon(w.signal));
+    sig.set_tooltip_text(Some(&format!("Signal {} %", w.signal)));
     row.append(&sig);
     let sec = net::security(&w.security);
     let mut name = w.ssid.clone();
@@ -281,7 +298,7 @@ fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
     let saved = n.saved(&w.ssid).cloned();
     if let Some(c) = &saved {
         let forget = gtk::Button::with_label("Forget");
-        forget.add_css_class("flat");
+        forget.add_css_class("destructive-action");
         let u = ui.clone();
         let uuid = c.uuid.clone();
         forget.connect_clicked(move |_| {

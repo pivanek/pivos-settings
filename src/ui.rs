@@ -13,7 +13,7 @@ pub fn run(start_page: Option<String>) -> ExitCode {
         std::env::set_var("GSK_RENDERER", "cairo");
     }
     let app = gtk::Application::builder()
-        .application_id("org.pivos.Settings")
+        .application_id(APP_ID)
         .build();
     app.connect_activate(move |app| {
         // a second launch only raises the window that is already open
@@ -32,8 +32,8 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
     let win = gtk::ApplicationWindow::builder()
         .application(app)
         .title("PivOS Settings")
-        .default_width(980)
-        .default_height(720)
+        .default_width(1240)
+        .default_height(760)
         .build();
 
     let stack = gtk::Stack::builder()
@@ -59,10 +59,111 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
     root.append(&sidebar);
     root.append(&gtk::Separator::new(gtk::Orientation::Vertical));
     root.append(&stack);
+    root.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    root.append(&activity_panel(&stack));
     win.set_child(Some(&root));
 
     install_css();
+    // taskbars and X11 use the named icon; labwc finds it by the app id
+    gtk::Window::set_default_icon_name(APP_ID);
+    log(Event::Info, "Settings opened");
     win.present();
+}
+
+// ---- activity column: what happened in this session, newest first ----
+
+#[derive(Clone, Copy)]
+pub enum Event {
+    Ok,
+    Info,
+    Warn,
+    Error,
+}
+
+thread_local! {
+    static ACTIVITY: std::cell::RefCell<Option<(gtk::ListBox, gtk::Stack)>> = const { std::cell::RefCell::new(None) };
+}
+
+fn activity_panel(stack: &gtk::Stack) -> gtk::Box {
+    let b = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .width_request(260)
+        .build();
+    b.add_css_class("activity");
+    let title = gtk::Label::builder()
+        .label("ACTIVITY")
+        .xalign(0.0)
+        .margin_top(20)
+        .margin_bottom(8)
+        .margin_start(16)
+        .build();
+    title.add_css_class("section-title");
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&list)
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .build();
+    b.append(&title);
+    b.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    b.append(&scroll);
+    ACTIVITY.with(|a| *a.borrow_mut() = Some((list, stack.clone())));
+    b
+}
+
+/// Adds a line to the activity column, tagged with the page it came from.
+pub fn log(kind: Event, text: &str) {
+    ACTIVITY.with(|a| {
+        let a = a.borrow();
+        let Some((list, stack)) = a.as_ref() else { return };
+        let page = stack
+            .visible_child()
+            .map(|c| stack.page(&c).title().map(|t| t.to_string()).unwrap_or_default())
+            .unwrap_or_default();
+        let time = glib::DateTime::now_local()
+            .and_then(|d| d.format("%H:%M:%S"))
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        let row = gtk::Box::builder()
+            .spacing(10)
+            .margin_top(8)
+            .margin_bottom(8)
+            .margin_start(16)
+            .margin_end(16)
+            .build();
+        let dot = gtk::Box::builder().valign(gtk::Align::Start).margin_top(6).build();
+        dot.add_css_class("dot");
+        dot.add_css_class(match kind {
+            Event::Ok => "ok",
+            Event::Info => "info",
+            Event::Warn => "warn",
+            Event::Error => "error",
+        });
+        let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
+        let msg = gtk::Label::builder()
+            .label(text)
+            .xalign(0.0)
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .max_width_chars(28)
+            .selectable(true)
+            .build();
+        let meta = gtk::Label::builder()
+            .label(if page.is_empty() { time } else { format!("{time}  {page}") })
+            .xalign(0.0)
+            .build();
+        meta.add_css_class("time");
+        meta.add_css_class("mono");
+        texts.append(&msg);
+        texts.append(&meta);
+        row.append(&dot);
+        row.append(&texts);
+        list.prepend(&row);
+        // keep the column short
+        while let Some(last) = list.row_at_index(80) {
+            list.remove(&last);
+        }
+    });
 }
 
 /// Sidebar: search field above the list of pages. Typing anywhere in the window
@@ -183,27 +284,70 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
     win.add_controller(shortcuts);
 
     let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(200).build();
+    b.add_css_class("rail");
+    b.append(&brand());
     b.append(&search);
     b.append(&list);
     b.append(&empty);
     b
 }
 
-fn install_css() {
-    let css = gtk::CssProvider::new();
-    css.load_from_string(
-        ".page-title { font-size: 1.4em; font-weight: bold; }
-         .warning-text { color: #e5a50a; }
-         .error-text { color: #e01b24; }
-         .mono { font-family: monospace; }",
-    );
-    if let Some(display) = gtk::gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &css,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
+thread_local! {
+    static CSS: gtk::CssProvider = gtk::CssProvider::new();
+}
+
+/// The app icon (a gear with a beer mug), shipped as org.pivos.Settings.svg.
+pub const ICON_SVG: &[u8] = include_bytes!("../data/org.pivos.Settings.svg");
+pub const APP_ID: &str = "org.pivos.Settings";
+
+/// Icon and name at the top of the rail.
+fn brand() -> gtk::Box {
+    let b = gtk::Box::builder()
+        .spacing(10)
+        .margin_top(14)
+        .margin_bottom(6)
+        .margin_start(12)
+        .margin_end(8)
+        .build();
+    // from the embedded file, so it shows without an installed icon theme entry
+    if let Ok(texture) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(ICON_SVG)) {
+        let img = gtk::Image::from_paintable(Some(&texture));
+        img.set_pixel_size(28);
+        b.append(&img);
     }
+    let name = gtk::Label::builder().label("PivOS Settings").xalign(0.0).build();
+    name.add_css_class("brand");
+    b.append(&name);
+    b
+}
+
+fn install_css() {
+    CSS.with(|css| {
+        if let Some(display) = gtk::gdk::Display::default() {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                css,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    });
+    reload_theme();
+}
+
+/// Loads style.css with the applied palette's colours (called again after a theme change).
+pub fn reload_theme() {
+    let t = crate::theme::tokens();
+    // the matching base theme, so stock widgets start from the right side
+    if let Some(s) = gtk::Settings::default() {
+        s.set_gtk_application_prefer_dark_theme(t.dark);
+    }
+    let base: String = include_str!("style.css")
+        .lines()
+        .filter(|l| !l.starts_with("@define-color pv_"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let css = crate::theme::app_css_tokens(&t) + &base;
+    CSS.with(|p| p.load_from_string(&css));
 }
 
 /// Page header used by all pages.
@@ -326,9 +470,9 @@ pub fn open_terminal(script: &str) -> Result<(), String> {
 
 /// A titled group of settings: heading and a framed box for the rows.
 pub fn group(title: &str) -> (gtk::Box, gtk::Box) {
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    let t = gtk::Label::builder().label(title).xalign(0.0).build();
-    t.add_css_class("heading");
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let t = gtk::Label::builder().label(title.to_uppercase()).xalign(0.0).build();
+    t.add_css_class("section-title");
     outer.append(&t);
     let inner = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -338,7 +482,10 @@ pub fn group(title: &str) -> (gtk::Box, gtk::Box) {
         .margin_start(12)
         .margin_end(12)
         .build();
-    outer.append(&gtk::Frame::builder().child(&inner).build());
+    let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    frame.add_css_class("group-frame");
+    frame.append(&inner);
+    outer.append(&frame);
     (outer, inner)
 }
 
@@ -356,11 +503,11 @@ pub fn row(label: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
 pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
-        .spacing(14)
-        .margin_top(18)
-        .margin_bottom(18)
-        .margin_start(18)
-        .margin_end(18)
+        .spacing(20)
+        .margin_top(20)
+        .margin_bottom(24)
+        .margin_start(24)
+        .margin_end(24)
         .build();
     content.append(&page_header(title, subtitle));
     let scroll = gtk::ScrolledWindow::builder()
@@ -375,6 +522,10 @@ pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box) {
 pub fn set_status(label: &gtk::Label, text: &str, error: bool) {
     label.set_text(text);
     label.set_visible(!text.is_empty());
+    // finished results go to the activity column; "…" marks work in progress
+    if !text.is_empty() && !text.ends_with('…') {
+        log(if error { Event::Error } else { Event::Info }, text);
+    }
     if error {
         label.add_css_class("error-text");
     } else {
@@ -397,4 +548,25 @@ pub fn child_command(program: &str) -> std::process::Command {
         });
     }
     c
+}
+
+/// Bar for a page's actions, pinned under its scrolled content (same on every page).
+pub fn footer() -> gtk::Box {
+    gtk::Box::builder()
+        .spacing(8)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(24)
+        .margin_end(24)
+        .build()
+}
+
+/// Scrolled page above a seam and its footer bar.
+pub fn with_footer(scroll: &impl IsA<gtk::Widget>, footer: &gtk::Box) -> gtk::Widget {
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    scroll.as_ref().set_vexpand(true);
+    outer.append(scroll);
+    outer.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+    outer.append(footer);
+    outer.upcast()
 }
