@@ -3,7 +3,8 @@
 The settings application of [PivOS](https://github.com/pivanek/PivOS): displays (layout,
 refresh rate, rotation, X11 primary display for games), appearance (dark, light and own
 palettes for the whole desktop), keyboard, language, network (WiFi, wired, VPN), sound,
-system information and display diagnostics. Rust + GTK 4, about 25 MB of RAM while open.
+default apps (browser, terminal, code editor, file manager, ...), system information and
+display diagnostics. Rust + GTK 4, about 25 MB of RAM while open.
 
 ## Install
 
@@ -20,6 +21,11 @@ in `/etc/pacman.conf`, then `sudo pacman -Sy pivos-settings`. Packages are not s
 
 For development, `tools/install-user.sh` builds the checkout and installs it for your
 user (`~/.local/bin`, a launcher entry and the icon); `--uninstall` removes it.
+
+Default apps are saved where every toolkit looks: `~/.config/mimeapps.list` through GIO,
+the terminal as the first line of `~/.config/xdg-terminals.list` (read by
+`xdg-terminal-exec`, which PivOS binds to Super+Enter). From a terminal:
+`pivos-settings defaults list`, `pivos-settings defaults set terminal foot.desktop`.
 
 ## Build
 

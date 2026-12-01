@@ -2,7 +2,7 @@
 name = "pivos-settings"
 version = "0.1.0"
 edition = "2021"
-description = "PivOS settings: displays and diagnostics, more pages to come"
+description = "PivOS settings: displays, appearance, input, network, sound, default apps and diagnostics"
 license = "MIT"
 
 [dependencies]
@@ -11,6 +11,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # prctl(PR_SET_PDEATHSIG): monitor commands die with the app
 libc = "0.2"
+# DesktopAppInfo (categories, lookup by desktop id) for the Default Apps page
+gio-unix = "0.22"
 # XWayland primary output (X11 games treat it as monitor 0), no C libraries needed
 x11rb = { version = "0.14", features = ["randr"] }
 
