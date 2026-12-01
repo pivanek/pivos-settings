@@ -1,0 +1,45 @@
+# PivOS Settings, built from this checkout (the PKGBUILD lives in the project, it is not
+# meant for the AUR). Build: tools/build-repo.sh (package + pacman repo database).
+pkgname=pivos-settings
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="PivOS Settings: displays, appearance, keyboard, language, network, sound, diagnostics"
+arch=('x86_64')
+url="https://github.com/pivanek/pivos-settings"
+license=('MIT')
+depends=('gtk4' 'wlr-randr' 'libpulse' 'networkmanager' 'gsettings-desktop-schemas'
+         'glib2' 'gcc-libs' 'glibc')
+optdepends=('networkmanager-vpn-plugin-openvpn: import OpenVPN (.ovpn) files'
+            'labwc: keyboard, title bar and window theme settings'
+            'waybar: panel colours from the theme'
+            'foot: terminal colours from the theme'
+            'fuzzel: launcher colours from the theme'
+            'swaybg: background colour from the theme')
+makedepends=('cargo')
+options=('!lto' '!debug')
+# no download: the sources are this repository
+source=()
+
+_root() { realpath "$startdir/.."; }
+
+pkgver() {
+  sed -n 's/^version = "\(.*\)"/\1/p' "$(_root)/Cargo.toml" | head -1
+}
+
+build() {
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --release --locked --manifest-path "$(_root)/Cargo.toml"
+}
+
+check() {
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo test --release --locked --manifest-path "$(_root)/Cargo.toml"
+}
+
+package() {
+  local root
+  root=$(_root)
+  install -Dm755 "$srcdir/target/release/pivos-settings" "$pkgdir/usr/bin/pivos-settings"
+  install -Dm644 "$root/data/org.pivos.Settings.desktop" "$pkgdir/usr/share/applications/org.pivos.Settings.desktop"
+  install -Dm644 "$root/data/org.pivos.Settings.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.pivos.Settings.svg"
+}
