@@ -16,6 +16,8 @@ use crate::{diag, displays, ui};
 pub const PAGE: Page = Page {
     id: "diagnostics",
     title: "Diagnostics",
+    section: super::Section::System,
+    icon: "utilities-terminal-symbolic",
     keywords: &[
         "Report", "Debug", "Problem", "Troubleshoot", "Log", "Kernel log", "Live event log",
         "EDID", "Driver", "Black screen", "Flicker", "Hotplug", "Xwayland",

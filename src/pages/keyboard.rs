@@ -12,6 +12,8 @@ use crate::{labwc, ui, xkb};
 pub const PAGE: Page = Page {
     id: "keyboard",
     title: "Keyboard",
+    section: super::Section::Input,
+    icon: "input-keyboard-symbolic",
     keywords: &[
         "Layout", "Language", "Input", "Switch layout", "Alt+Shift", "Caps Lock", "Compose",
         "Repeat", "Repeat delay", "Repeat rate", "NumLock", "QWERTY", "QWERTZ", "US", "Czech",

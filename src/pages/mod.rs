@@ -15,6 +15,10 @@ pub struct Page {
     pub id: &'static str,
     /// shown in the sidebar
     pub title: &'static str,
+    /// the sidebar group it is listed in
+    pub section: Section,
+    /// symbolic icon name (Adwaita, which comes with gtk4)
+    pub icon: &'static str,
     /// what the search finds this page by: the settings and values on it, in English
     /// and Czech (matching ignores case and diacritics)
     pub keywords: &'static [&'static str],
@@ -22,6 +26,54 @@ pub struct Page {
     pub build: fn(&gtk::ApplicationWindow) -> gtk::Widget,
 }
 
+/// Sidebar groups, in the order they are listed. About is not in a group: it is the
+/// computer card at the top of the sidebar.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Network,
+    Desktop,
+    Input,
+    System,
+}
+
+impl Section {
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Network => "Network",
+            Section::Desktop => "Desktop",
+            Section::Input => "Input & Region",
+            Section::System => "System",
+        }
+    }
+}
+
+/// The id of the page shown as the computer card above the groups.
+pub const CARD: &str = "about";
+
+/// All pages in sidebar order: the card first, then by section.
 pub fn all() -> Vec<Page> {
-    vec![about::PAGE, displays::PAGE, appearance::PAGE, keyboard::PAGE, language::PAGE, network::PAGE, sound::PAGE, diagnostics::PAGE]
+    vec![
+        about::PAGE,
+        network::PAGE,
+        displays::PAGE,
+        appearance::PAGE,
+        sound::PAGE,
+        keyboard::PAGE,
+        language::PAGE,
+        diagnostics::PAGE,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pages_are_grouped_in_order() {
+        let pages = all();
+        assert_eq!(pages[0].id, CARD);
+        let order = [Section::Network, Section::Desktop, Section::Input, Section::System];
+        let idx: Vec<usize> = pages[1..].iter().map(|p| order.iter().position(|s| *s == p.section).unwrap()).collect();
+        assert!(idx.windows(2).all(|w| w[0] <= w[1]), "pages of a section must be next to each other");
+    }
 }

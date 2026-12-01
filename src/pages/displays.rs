@@ -14,6 +14,8 @@ use crate::{theme, ui, xprimary};
 pub const PAGE: Page = Page {
     id: "displays",
     title: "Displays",
+    section: super::Section::Desktop,
+    icon: "video-display-symbolic",
     keywords: &[
         "Monitor", "Screen", "Resolution", "Refresh rate", "Hz", "Rotation", "Portrait",
         "Scale", "Zoom", "Position", "Arrange", "Layout", "Adaptive sync", "VRR", "FreeSync",

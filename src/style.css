@@ -245,3 +245,12 @@ button.palette-card.selected { border: 2px solid @pv_keyword; padding: 7px; }
 .swatch { border: 1px solid @pv_seam; border-radius: 4px; }
 button.destructive-action:disabled { color: alpha(@pv_muted, 0.6); border-color: @pv_seam; background: transparent; }
 .brand { font-family: "Adwaita Mono", "DejaVu Sans Mono", monospace; font-weight: 600; letter-spacing: -0.01em; }
+
+/* ---- sidebar: icons, computer card ---- */
+.rail-icon { color: @pv_muted; margin-top: 1px; }
+.navigation-sidebar row:hover .rail-icon { color: @pv_text; }
+.navigation-sidebar row:selected .rail-icon { color: @pv_keyword; }
+.navigation-sidebar row.computer-card { color: @pv_text; border: 1px solid @pv_seam; background-color: @pv_panel; margin: 4px 6px 2px 6px; }
+.navigation-sidebar row.computer-card:hover { border-color: @pv_edge_hover; }
+.navigation-sidebar row.computer-card:selected { border-color: @pv_keyword; background-color: @pv_elevated; color: @pv_text; }
+.card-tile { min-width: 34px; min-height: 34px; border-radius: 4px; background-color: @pv_elevated; border: 1px solid @pv_seam_hi; color: @pv_keyword; }

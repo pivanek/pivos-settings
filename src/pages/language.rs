@@ -11,6 +11,8 @@ use crate::{labwc, locale, ui};
 pub const PAGE: Page = Page {
     id: "language",
     title: "Language",
+    section: super::Section::Input,
+    icon: "preferences-desktop-locale-symbolic",
     keywords: &[
         "Language", "Region", "Locale", "Formats", "Date", "Time format", "Numbers", "Currency",
         "Units", "Install language", "Czech", "English",
