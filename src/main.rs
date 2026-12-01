@@ -12,8 +12,11 @@
 //!   pivos-settings theme apply NAME   apply a palette to the whole desktop
 //!   pivos-settings theme export NAME FILE / theme import FILE   share palettes as JSON
 //!   pivos-settings theme ensure       write the theme files once (labwc autostart)
+//!   pivos-settings defaults list      default apps: kind, current app, installed choices
+//!   pivos-settings defaults set KIND APP.desktop   change one (kinds: see defaults list)
 
 mod audio;
+mod defapps;
 mod diag;
 mod displays;
 mod labwc;
@@ -29,7 +32,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -110,6 +113,15 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(e) => fail(&e),
+        },
+        ["defaults", "list"] => {
+            print!("{}", defapps::as_text());
+            ExitCode::SUCCESS
+        }
+        ["defaults", "set", kind, app] => match defapps::kind(kind).map(|k| defapps::set(k, app)) {
+            Some(Ok(())) => ExitCode::SUCCESS,
+            Some(Err(e)) => fail(&e),
+            None => fail(&format!("no kind {kind} (see: pivos-settings defaults list)")),
         },
         ["-h" | "--help"] => {
             println!("{USAGE}");

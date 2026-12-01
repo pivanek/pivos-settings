@@ -2,6 +2,7 @@
 //! plus one line in `all()`; the window builds the sidebar and the search from this list.
 
 mod about;
+mod apps;
 mod appearance;
 mod diagnostics;
 mod displays;
@@ -60,6 +61,7 @@ pub fn all() -> Vec<Page> {
         sound::PAGE,
         keyboard::PAGE,
         language::PAGE,
+        apps::PAGE,
         diagnostics::PAGE,
     ]
 }
