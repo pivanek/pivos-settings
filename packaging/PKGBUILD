@@ -16,7 +16,8 @@ optdepends=('networkmanager-vpn-plugin-openvpn: import OpenVPN (.ovpn) files'
             'fuzzel: launcher colours from the theme'
             'swaybg: background colour from the theme'
             'xdg-terminal-exec: the default terminal set on the Default Apps page'
-            'sudo: install languages, remove packages')
+            'curl: check for new versions'
+            'sudo: install languages, remove packages, update')
 makedepends=('cargo')
 options=('!lto' '!debug')
 # no download: the sources are this repository

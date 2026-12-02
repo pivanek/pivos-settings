@@ -1,4 +1,5 @@
-//! Packages page: remove applications, unused dependencies and the package cache.
+//! Packages page: update this app, remove applications, unused dependencies and the
+//! package cache.
 //! Each action opens a terminal where pacman shows what it will do and asks first;
 //! the lists reload when this window gets the focus back.
 
@@ -8,6 +9,7 @@ use std::rc::Rc;
 
 use super::Page;
 use crate::packages::{self, Package, State};
+use crate::update::{self, Source};
 use crate::{search, ui};
 
 pub const PAGE: Page = Page {
@@ -17,9 +19,9 @@ pub const PAGE: Page = Page {
     icon: "package-x-generic-symbolic",
     keywords: &[
         "Packages", "Applications", "Uninstall", "Remove apps", "Unused dependencies", "Orphans",
-        "Package cache", "Clean up", "Disk space", "pacman",
+        "Package cache", "Clean up", "Disk space", "pacman", "Update", "Version",
         "Balíčky", "Aplikace", "Odinstalovat", "Odebrat aplikaci", "Nepoužívané závislosti",
-        "Mezipaměť", "Vyčistit", "Místo na disku",
+        "Mezipaměť", "Vyčistit", "Místo na disku", "Aktualizace", "Verze",
     ],
     build,
 };
@@ -32,6 +34,11 @@ struct Ui {
     kind: gtk::DropDown,
     list: gtk::Box,
     count: gtk::Label,
+    version: gtk::Label,
+    update_note: gtk::Label,
+    check: gtk::Button,
+    update: gtk::Button,
+    source: RefCell<Source>,
     unused: gtk::Label,
     remove_unused: gtk::Button,
     cache: gtk::Label,
@@ -63,6 +70,11 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         kind: gtk::DropDown::from_strings(&["Applications", "All installed packages"]),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
         count: value(),
+        version: value(),
+        update_note: dim(""),
+        check: gtk::Button::with_label("Check for updates"),
+        update: gtk::Button::builder().label("Update the system…").css_classes(["suggested-action"]).visible(false).build(),
+        source: RefCell::new(Source::Unpackaged),
         unused: value(),
         remove_unused: gtk::Button::with_label("Remove unused…"),
         cache: value(),
@@ -70,6 +82,17 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         empty: gtk::Button::builder().label("Delete everything…").css_classes(["destructive-action"]).margin_start(24).build(),
         status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
     });
+
+    let (g, inner) = ui::group("PivOS Settings");
+    inner.append(&ui::row("Version", &ui.version));
+    ui.version.set_text(update::VERSION);
+    ui.update_note.set_visible(false);
+    inner.append(&ui.update_note);
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    buttons.append(&ui.check);
+    buttons.append(&ui.update);
+    inner.append(&buttons);
+    page.append(&g);
 
     let (g, inner) = ui::group("Unused dependencies");
     inner.append(&ui::row("Installed for something that is gone", &ui.unused));
@@ -113,6 +136,17 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     {
         let ui = ui.clone();
         ui.kind.clone().connect_selected_notify(move |_| show_list(&ui));
+    }
+    {
+        let ui = ui.clone();
+        ui.check.clone().connect_clicked(move |_| check_updates(&ui));
+    }
+    {
+        let ui = ui.clone();
+        ui.update.clone().connect_clicked(move |_| match ui::open_terminal(update::UPDATE) {
+            Ok(()) => ui::set_status(&ui.status, "Opened a terminal to update the system", false),
+            Err(e) => ui::set_status(&ui.status, &e, true),
+        });
     }
     {
         let ui = ui.clone();
@@ -161,11 +195,59 @@ fn run(ui: &Ui, script: Option<String>, what: &str) {
     }
 }
 
+fn note(ui: &Ui, text: &str) {
+    ui.update_note.set_text(text);
+    ui.update_note.set_visible(!text.is_empty());
+}
+
+/// After an update from the terminal the new version is on disk, the old one is running.
+fn show_source(ui: &Ui, source: Source) {
+    if let Source::Repo(v) | Source::NoRepo(v) = &source {
+        if update::newer(v, update::VERSION) {
+            note(ui, &format!("Version {v} is installed. Close and open Settings to use it."));
+            ui.update.set_visible(false);
+        }
+    }
+    ui.source.replace(source);
+}
+
+fn check_updates(ui: &Rc<Ui>) {
+    ui.check.set_sensitive(false);
+    note(ui, "Checking…");
+    let ui = ui.clone();
+    ui::bg(update::latest, move |r| {
+        ui.check.set_sensitive(true);
+        ui.update.set_visible(false);
+        let text = match r {
+            Err(e) => e,
+            Ok(v) if !update::newer(&v, update::VERSION) => "This is the newest version.".to_string(),
+            Ok(v) => match &*ui.source.borrow() {
+                Source::Repo(_) => {
+                    ui.update.set_visible(true);
+                    format!("Version {v} is available. It is installed together with all other system updates.")
+                }
+                Source::NoRepo(_) => {
+                    format!("Version {v} is available, but the [pivos] repository is not in /etc/pacman.conf (see the README).")
+                }
+                Source::Unpackaged => format!(
+                    "Version {v} is available. This one is not a package: update its checkout and run tools/install-user.sh."
+                ),
+            },
+        };
+        note(&ui, &text);
+        ui::log(ui::Event::Info, &text);
+    });
+}
+
 fn load(ui: &Rc<Ui>, names: &gtk::Label) {
     if ui.loading.replace(true) {
         return;
     }
     let (ui, names) = (ui.clone(), names.clone());
+    {
+        let ui = ui.clone();
+        ui::bg(update::source, move |s| show_source(&ui, s));
+    }
     ui::bg(packages::query, move |r| {
         ui.loading.set(false);
         match r {
