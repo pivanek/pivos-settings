@@ -2,7 +2,8 @@
 
 The settings application of [PivOS](https://github.com/pivanek/PivOS). One app for the
 whole desktop, written in Rust with GTK 4 for labwc (Wayland). It uses GTK's software
-renderer and takes about 25 MB of RAM while open.
+renderer and builds a page only when it is opened: about 30 MB of its own memory (PSS) after
+start, about 57 MB in tools that also count shared libraries (RSS).
 
 ## Pages
 
