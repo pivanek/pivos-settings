@@ -11,7 +11,7 @@ Nothing under "New settings" or "Later" starts before "First" is done.
 
 Everyday:
 
-- **Updates**: available updates, run them in a terminal, say when a restart is needed
+- **Updates**: the whole system (the app's own version is already on Packages): available updates, run them in a terminal, say when a restart is needed
   (new kernel). Builds on Packages.
 - **Mouse and touchpad**: speed, acceleration (off for games), natural scrolling, tap to click.
 - **Bluetooth**: pair and connect devices.

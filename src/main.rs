@@ -29,6 +29,7 @@ mod search;
 mod sysinfo;
 mod theme;
 mod ui;
+mod update;
 mod xkb;
 mod xprimary;
 

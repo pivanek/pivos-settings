@@ -17,7 +17,7 @@ start, about 57 MB in tools that also count shared libraries (RSS).
 | Keyboard     | Layouts, repeat, NumLock                                                 |
 | Language     | Display language, formats, installing more languages                     |
 | Default Apps | Browser, terminal, code editor, file manager, mail, media, PDF           |
-| Packages     | Remove applications, unused dependencies and the package cache           |
+| Packages     | Update this app; remove applications, unused dependencies, package cache |
 | Diagnostics  | Display report with likely problems at the top                           |
 
 Typing anywhere searches the settings, in English and Czech, with or without diacritics.
@@ -55,6 +55,10 @@ pivos-settings theme ensure                   write the theme files once (at log
 pivos-settings defaults list | set KIND APP   default apps, e.g. set terminal foot.desktop
 pivos-settings packages                       packages, unused dependencies, cache size
 ```
+
+Updates: Packages > Check for updates asks GitHub for the newest release (only when you click
+it). Updating runs `sudo pacman -Syu` in a terminal, because Arch does not support updating
+single packages.
 
 ## Where settings are stored
 
