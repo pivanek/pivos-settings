@@ -1,0 +1,66 @@
+# PivOS Settings
+
+Nastavení distribuce [PivOS](https://github.com/pivanek/PivOS): jedna aplikace se
+stránkami, Rust + GTK 4, pro labwc (Wayland). Priorita je nízká spotřeba RAM a stabilita.
+Plány jsou v `PLAN.md`, popis pro uživatele v `README.md`.
+
+## Příkazy
+
+```
+cargo build --release
+cargo test --release
+tools/build-repo.sh      # balíček + pacman repozitář v out/repo/ (jako běžný uživatel)
+tools/install-user.sh    # instalace do ~/.local (--uninstall ji odebere)
+```
+
+`cargo` je z rustup (`~/.cargo/bin` nemusí být v PATH). `Cargo.lock` se commituje,
+balíček se staví s `--locked`.
+
+## Struktura
+
+- `src/main.rs`: příkazová řádka; bez parametrů otevře okno
+- `src/ui.rs`: okno, lišta, vyhledávání, sloupec aktivity a společné prvky (`page`, `group`,
+  `row`, `footer`, `bg`, `watch`, `open_terminal`, `set_status`, `log`)
+- `src/pages/`: stránky; `mod.rs` je jejich registr
+- `src/*.rs`: backendy bez GUI (displays, theme, net, audio, locale, labwc, defapps, packages, ...)
+- `src/style.css`: vzhled; blok `@define-color pv_*` nahrazuje za běhu `theme.rs`
+- `data/`: ikona a launcher, `packaging/PKGBUILD`, `.github/workflows/release.yml`
+
+Nová stránka: modul v `src/pages/` s konstantou `PAGE` (id, title, section, icon, keywords
+anglicky i česky, build) a řádek v `all()`. Stránky jedné sekce musí být vedle sebe, hlídá
+to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
+
+## Pravidla kódu
+
+- Rozhraní, komentáře a hlášky anglicky; odpovědi v chatu česky.
+- Nic neblokuje GUI: příkazy a čtení disku přes `ui::bg`.
+- Vykreslování je `GSK_RENDERER=cairo` (asi 25 MB místo 75 až 130 MB s GL/Vulkan).
+- Jen nativní GTK widgety. Vzhled „Dev Console“: záznam je v `DESIGN.md` a
+  `.impeccable/` v repozitáři PivOS. Barvy jen přes tokeny `pv_*`, aby fungovaly palety.
+- Uživatelovy soubory se nepřepisují: zapisuje se do `~/.config/pivos/`, labwc
+  `environment.d` a do standardních souborů jen po jednotlivých položkách.
+- Změna, která může rozbít obraz, se potvrzuje a sama se vrací.
+- Root práva jen přes `ui::open_terminal` a sudo. pacman nikdy s `--noconfirm`, názvy
+  balíčků se před vložením do skriptu kontrolují (`packages::remove_script`).
+- Hesla nikdy v argumentech příkazů (viz `net.rs`).
+
+## Testování
+
+- Backendy mají jednotkové testy. GUI ověřuje VM z repozitáře PivOS (klon vedle tohoto):
+  `tests/pivos-test install` sestaví balíček odsud a nainstaluje ho instalátorem,
+  `tests/pivos-test check` zkontroluje hotový disk, ale **novou verzi do něj nenahraje**.
+- Před testem ověřit, že VM nepoužívá jiná session (`pgrep -af pivos-test`).
+- Zkoušet zápisy s vlastním `XDG_CONFIG_HOME`, ne na uživatelově konfiguraci. Motiv na
+  jeho ploše neaplikovat.
+
+## Balíček a vydání
+
+PivOS instaluje balíček `pivos-settings` (`packages/pivos.txt`) z repozitáře `[pivos]`:
+`build.sh` zkopíruje do ISO místní `out/repo/`, instalátor z něj instaluje. Vydání: zvýšit
+`version` v `Cargo.toml`, tag `vX.Y.Z`; GitHub Actions ověří, že sedí, a nahraje balíček.
+Balíčky zatím nejsou podepsané.
+
+## Pravidla pro asistenta
+
+- Odpovídej česky, stručně a prakticky. Jasně říkej, co je ověřené a co ne.
+- Commit a push jen na výslovnou žádost.
