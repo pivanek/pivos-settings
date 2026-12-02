@@ -34,7 +34,10 @@ to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
 
 - Rozhraní, komentáře a hlášky anglicky; odpovědi v chatu česky.
 - Nic neblokuje GUI: příkazy a čtení disku přes `ui::bg`.
-- Vykreslování je `GSK_RENDERER=cairo` (asi 25 MB místo 75 až 130 MB s GL/Vulkan).
+- Vykreslování je `GSK_RENDERER=cairo` (GL/Vulkan berou několikanásobek).
+- Paměť: stránka se vytvoří, až když se otevře (`build_shown_page`). Ikony jen jednoduché
+  vektorové (některé „legacy“ ikony v Adwaita mají vložené velké obrázky, jedna stála
+  29 MB) a vlastní obrázky v PNG (SVG spouští pomocný proces). Spotřebu měřit, neodhadovat.
 - Jen nativní GTK widgety. Vzhled „Dev Console“: záznam je v `DESIGN.md` a
   `.impeccable/` v repozitáři PivOS. Barvy jen přes tokeny `pv_*`, aby fungovaly palety.
 - Uživatelovy soubory se nepřepisují: zapisuje se do `~/.config/pivos/`, labwc

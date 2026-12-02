@@ -7,8 +7,12 @@ use std::process::ExitCode;
 use crate::{pages, search};
 
 pub fn run(start_page: Option<String>) -> ExitCode {
-    // software rendering: ~25 MB instead of 75-130 MB with Vulkan/GL, plenty fast for
-    // forms, and the app keeps working when the GPU driver is what is being debugged
+    // one malloc arena: with one per worker thread, freed memory stays scattered in all of
+    // them and the app grows while switching pages
+    // SAFETY: called before any other thread exists
+    unsafe { libc::mallopt(libc::M_ARENA_MAX, 1) };
+    // software rendering: a fraction of the memory Vulkan/GL takes, plenty fast for forms,
+    // and the app keeps working when the GPU driver is what is being debugged
     if std::env::var_os("GSK_RENDERER").is_none() {
         std::env::set_var("GSK_RENDERER", "cairo");
     }
@@ -42,9 +46,11 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
         .vexpand(true)
         .build();
     let pages = pages::all();
+    // an empty box per page; the page itself is built when it is first shown, so a page
+    // nobody opens costs no memory and starts no commands
     for page in &pages {
-        let widget = (page.build)(&win);
-        stack.add_titled(&widget, Some(page.id), page.title);
+        let holder = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        stack.add_titled(&holder, Some(page.id), page.title);
     }
     if let Some(id) = start_page {
         if stack.child_by_name(id).is_some() {
@@ -52,6 +58,16 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
         } else {
             eprintln!("pivos-settings: unknown page {id}");
         }
+    }
+
+    build_shown_page(&win, &stack);
+    {
+        let win = win.downgrade();
+        stack.connect_visible_child_notify(move |stack| {
+            if let Some(win) = win.upgrade() {
+                build_shown_page(&win, stack);
+            }
+        });
     }
 
     let sidebar = sidebar(&win, &stack, &pages);
@@ -68,6 +84,20 @@ fn build_window(app: &gtk::Application, start_page: Option<&str>) {
     gtk::Window::set_default_icon_name(APP_ID);
     log(Event::Info, "Settings opened");
     win.present();
+}
+
+/// Builds the page in the stack's visible box, unless it is already there.
+fn build_shown_page(win: &gtk::ApplicationWindow, stack: &gtk::Stack) {
+    let Some(holder) = stack.visible_child().and_downcast::<gtk::Box>() else { return };
+    if holder.first_child().is_some() {
+        return;
+    }
+    let Some(id) = stack.visible_child_name() else { return };
+    if let Some(page) = pages::all().iter().find(|p| p.id == id) {
+        let widget = (page.build)(win);
+        widget.set_vexpand(true);
+        holder.append(&widget);
+    }
 }
 
 // ---- activity column: what happened in this session, newest first ----
@@ -394,8 +424,9 @@ thread_local! {
     static CSS: gtk::CssProvider = gtk::CssProvider::new();
 }
 
-/// The app icon (a gear with a beer mug), shipped as org.pivos.Settings.svg.
-pub const ICON_SVG: &[u8] = include_bytes!("../data/org.pivos.Settings.svg");
+/// The app icon (a gear with a beer mug), rendered from org.pivos.Settings.svg at twice
+/// the shown size. GTK decodes PNG itself; for SVG it starts a sandboxed helper (5 MB).
+const ICON_PNG: &[u8] = include_bytes!("../data/org.pivos.Settings-56.png");
 pub const APP_ID: &str = "org.pivos.Settings";
 
 /// Icon and name at the top of the rail.
@@ -408,7 +439,7 @@ fn brand() -> gtk::Box {
         .margin_end(8)
         .build();
     // from the embedded file, so it shows without an installed icon theme entry
-    if let Ok(texture) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(ICON_SVG)) {
+    if let Ok(texture) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(ICON_PNG)) {
         let img = gtk::Image::from_paintable(Some(&texture));
         img.set_pixel_size(28);
         b.append(&img);

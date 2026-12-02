@@ -19,12 +19,13 @@ pub struct Page {
     pub title: &'static str,
     /// the sidebar group it is listed in
     pub section: Section,
-    /// symbolic icon name (Adwaita, which comes with gtk4)
+    /// symbolic icon name (Adwaita, which comes with gtk4). Only simple vector ones: some
+    /// legacy icons embed large images (preferences-desktop-appearance: 29 MB of RAM)
     pub icon: &'static str,
     /// what the search finds this page by: the settings and values on it, in English
     /// and Czech (matching ignores case and diacritics)
     pub keywords: &'static [&'static str],
-    /// builds the page; called once when the window opens
+    /// builds the page; called once, when the page is shown for the first time
     pub build: fn(&gtk::ApplicationWindow) -> gtk::Widget,
 }
 
