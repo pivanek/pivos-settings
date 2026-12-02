@@ -1,9 +1,9 @@
 [package]
 name = "pivos-settings"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "PivOS settings: displays, appearance, input, network, sound, default apps and diagnostics"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }

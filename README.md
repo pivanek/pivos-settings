@@ -31,8 +31,8 @@ tools/build-repo.sh
 sudo pacman -U out/repo/pivos-settings-*.pkg.tar.zst
 ```
 
-The `[pivos]` pacman repository is for updates with `pacman -Syu`. It works once the first
-release is published; its packages are not signed yet:
+The `[pivos]` pacman repository is for updates with `pacman -Syu`. Its packages are not
+signed yet:
 
 ```
 [pivos]
@@ -96,3 +96,7 @@ tools/          package build, user install
 ```
 
 Plans are in [PLAN.md](PLAN.md).
+
+## Licence
+
+GNU General Public License, version 3 only: see [LICENSE](LICENSE).

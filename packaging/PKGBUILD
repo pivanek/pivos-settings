@@ -1,12 +1,12 @@
 # PivOS Settings, built from this checkout (the PKGBUILD lives in the project, it is not
 # meant for the AUR). Build: tools/build-repo.sh (package + pacman repo database).
 pkgname=pivos-settings
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc="PivOS Settings: displays, appearance, keyboard, language, network, sound, default apps, packages, diagnostics"
 arch=('x86_64')
 url="https://github.com/pivanek/pivos-settings"
-license=('MIT')
+license=('GPL-3.0-only')
 depends=('gtk4' 'wlr-randr' 'libpulse' 'networkmanager' 'gsettings-desktop-schemas'
          'glib2' 'gcc-libs' 'glibc')
 optdepends=('networkmanager-vpn-plugin-openvpn: import OpenVPN (.ovpn) files'
