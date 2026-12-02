@@ -9,6 +9,7 @@ mod displays;
 mod keyboard;
 mod language;
 mod network;
+mod packages;
 mod sound;
 
 pub struct Page {
@@ -62,6 +63,7 @@ pub fn all() -> Vec<Page> {
         keyboard::PAGE,
         language::PAGE,
         apps::PAGE,
+        packages::PAGE,
         diagnostics::PAGE,
     ]
 }

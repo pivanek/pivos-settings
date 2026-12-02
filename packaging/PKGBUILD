@@ -3,7 +3,7 @@
 pkgname=pivos-settings
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="PivOS Settings: displays, appearance, keyboard, language, network, sound, diagnostics"
+pkgdesc="PivOS Settings: displays, appearance, keyboard, language, network, sound, default apps, packages, diagnostics"
 arch=('x86_64')
 url="https://github.com/pivanek/pivos-settings"
 license=('MIT')
@@ -15,7 +15,8 @@ optdepends=('networkmanager-vpn-plugin-openvpn: import OpenVPN (.ovpn) files'
             'foot: terminal colours from the theme'
             'fuzzel: launcher colours from the theme'
             'swaybg: background colour from the theme'
-            'xdg-terminal-exec: the default terminal set on the Default Apps page')
+            'xdg-terminal-exec: the default terminal set on the Default Apps page'
+            'sudo: install languages, remove packages')
 makedepends=('cargo')
 options=('!lto' '!debug')
 # no download: the sources are this repository
