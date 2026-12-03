@@ -20,9 +20,32 @@ start, about 57 MB in tools that also count shared libraries (RSS).
 | Date & Time  | Time zone, automatic time (NTP), hardware clock for Windows dual boot   |
 | Default Apps | Browser, terminal, code editor, file manager, mail, media, PDF           |
 | Startup Apps | What starts after login (~/.config/autostart), on/off, add, remove        |
-| PivOS Apps   | Install, update, remove PivOS's own apps ([pivos] repository)            |
+| PivOS Apps   | Install, update, remove PivOS's own apps ([pivos] repository) and optional components |
 | Packages     | Update this app; remove applications, unused dependencies, package cache |
 | Diagnostics  | Display report with likely problems at the top                           |
+| Passwords    | Only with the optional oo7: stored passwords, lock / unlock, keyring password |
+
+Pages of optional components (Passwords) are listed only while the component is installed:
+PivOS Apps > Optional components installs or removes it, and the page comes or goes when the
+window gets the focus back.
+
+### Passwords
+
+The Secret Service (`org.freedesktop.secrets`) that browsers, VS Code, git and other apps keep
+passwords and tokens in. PivOS leaves it out by default; Install… on PivOS Apps runs, in a
+terminal: `pacman -S oo7`, `systemctl --global enable oo7-daemon.service` and adds `pam_oo7.so`
+to `/etc/pam.d/greetd` (unlock at login) and `/etc/pam.d/passwd` (the keyring password follows
+the login password). The PAM lines start with `-`, so the login keeps working if the module
+is gone. Log out and back in afterwards: the login creates the keyring.
+
+- The keyring is encrypted with the login password; the page warns when its files are
+  readable by other users or another password service (kwallet, gnome-keyring) is installed.
+- Stored passwords are not shown in the list. Show displays one for 30 seconds (and hides it
+  when the page is left); Copy clears the clipboard after 30 seconds if it still holds it.
+- Lock now, Unlock… (the keyring password, typed in Settings), change the keyring password,
+  delete an item.
+- Remove… takes back the package, the PAM lines and the systemd link; the encrypted keyring
+  stays in `~/.local/share/keyrings`.
 
 Typing anywhere searches the settings, in English and Czech, with or without diacritics.
 
@@ -62,6 +85,10 @@ pivos-settings pivos-apps                     apps of the [pivos] repository (do
 pivos-settings mouse                          mouse and touchpad settings
 pivos-settings time                           time zone, automatic time, hardware clock
 pivos-settings autostart list|run             apps started after login; run starts them (labwc autostart)
+pivos-settings passwords                      password service, keyring state and stored items (no secrets)
+pivos-settings passwords lock | unlock | change   unlock and change read the passwords from stdin
+pivos-settings passwords delete ITEM          delete an item (its D-Bus object path)
+pivos-settings passwords script install|remove   what the PivOS Apps buttons run in the terminal
 ```
 
 Updates: Packages > Check for updates asks GitHub for the newest release (only when you click

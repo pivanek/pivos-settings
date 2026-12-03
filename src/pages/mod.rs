@@ -12,6 +12,7 @@ mod language;
 mod mouse;
 mod network;
 mod packages;
+mod passwords;
 mod pivosapps;
 mod sound;
 mod startup;
@@ -81,6 +82,7 @@ pub fn all() -> Vec<Page> {
         startup::PAGE,
         pivosapps::PAGE,
         packages::PAGE,
+        passwords::PAGE,
         diagnostics::PAGE,
     ]
 }

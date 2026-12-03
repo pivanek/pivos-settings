@@ -16,6 +16,10 @@
 //!   pivos-settings pivos-apps         PivOS's own apps: downloads the list, shows what is installed
 //!   pivos-settings defaults list      default apps: kind, current app, installed choices
 //!   pivos-settings defaults set KIND APP.desktop   change one (kinds: see defaults list)
+//!   pivos-settings passwords          password service (oo7): keyring state and stored items
+//!   pivos-settings passwords lock|unlock|delete ITEM   unlock and change read passwords
+//!   pivos-settings passwords script install|remove   what the PivOS Apps buttons run
+//!   pivos-settings passwords change   from stdin (old, then new on the next line), never arguments
 
 mod audio;
 mod autostart;
@@ -30,6 +34,7 @@ mod packages;
 mod pages;
 mod pointer;
 mod repo;
+mod secrets;
 mod search;
 mod sysinfo;
 mod theme;
@@ -40,7 +45,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -129,6 +134,41 @@ fn main() -> ExitCode {
             }
             Err(e) => fail(&e),
         },
+        ["passwords"] => match secrets::query() {
+            Ok(s) => {
+                print!("{}", secrets::as_text(&s));
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(&e),
+        },
+        ["passwords", action @ ("lock" | "unlock" | "change")] => {
+            let collection = match secrets::query() {
+                Ok(secrets::State { collection: Some(c), .. }) => c,
+                Ok(_) => return fail("no keyring yet"),
+                Err(e) => return fail(&e),
+            };
+            let r = match *action {
+                "lock" => secrets::lock(&collection),
+                "unlock" => secrets::unlock(&collection, stdin_line()),
+                _ => {
+                    let old = stdin_line();
+                    secrets::change_password(&collection, old, stdin_line())
+                }
+            };
+            match r {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => fail(&e),
+            }
+        }
+        // what Install… / Remove… on the PivOS Apps page run in the terminal (for tests)
+        ["passwords", "script", which @ ("install" | "remove")] => {
+            println!("{}", if *which == "install" { secrets::install_script() } else { secrets::remove_script() });
+            ExitCode::SUCCESS
+        }
+        ["passwords", "delete", item] => match secrets::delete(item) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => fail(&e),
+        },
         ["pivos-apps"] => match repo::fetch() {
             Ok(s) => {
                 print!("{}", repo::as_text(&s));
@@ -176,6 +216,15 @@ fn main() -> ExitCode {
         }
         _ => fail(USAGE),
     }
+}
+
+/// One line of stdin without its newline (passwords never come as arguments).
+fn stdin_line() -> String {
+    let mut l = String::new();
+    let _ = std::io::stdin().read_line(&mut l);
+    let n = l.trim_end_matches(['\n', '\r']).len();
+    l.truncate(n);
+    l
 }
 
 fn fail(msg: &str) -> ExitCode {

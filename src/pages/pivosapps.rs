@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::Page;
 use crate::repo::{self, App, State};
-use crate::{packages, ui};
+use crate::{packages, secrets, ui};
 
 pub const PAGE: Page = Page {
     id: "pivos-apps",
@@ -41,6 +41,10 @@ struct Ui {
     status: gtk::Label,
     /// an action was started in a terminal: read the installed versions again afterwards
     pending: Cell<bool>,
+    /// optional system components from the Arch repositories (Passwords = oo7)
+    optional: gtk::Box,
+    /// what fill_optional showed last
+    optional_installed: Cell<Option<bool>>,
 }
 
 fn dim(text: &str) -> gtk::Label {
@@ -66,6 +70,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
         status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
         pending: Cell::new(false),
+        optional: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        optional_installed: Cell::new(None),
     });
 
     // systems installed without the PivOS ISO: pacman does not know the repository
@@ -105,6 +111,12 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     );
     note.add_css_class("caption");
     page.append(&note);
+
+    let (g, inner) = ui::group("Optional components");
+    inner.append(&dim("Parts of the system PivOS leaves out to save memory and downloads. Each adds its page to Settings."));
+    inner.append(&ui.optional);
+    page.append(&g);
+    fill_optional(&ui);
 
     let footer = ui::footer();
     footer.append(&ui.check);
@@ -154,7 +166,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         let ui = ui.clone();
         win.connect_is_active_notify(move |w| {
             if w.is_active() && ui.pending.replace(false) {
-                reread(&ui);
+                let optional_changed = fill_optional(&ui);
+                reread(&ui, optional_changed);
             }
         });
     }
@@ -210,7 +223,8 @@ fn fetch(ui: &Rc<Ui>) {
 }
 
 /// After the terminal: the same list, installed versions read again.
-fn reread(ui: &Rc<Ui>) {
+/// `optional_changed`: an optional component was installed or removed meanwhile.
+fn reread(ui: &Rc<Ui>, optional_changed: bool) {
     let ui = ui.clone();
     ui::bg(repo::cached, move |c| {
         let Some(s) = c else { return };
@@ -219,12 +233,13 @@ fn reread(ui: &Rc<Ui>) {
         if let Some(b) = before {
             let changed = s.apps.iter().filter(|a| b.apps.iter().any(|o| o.name == a.name && o.installed != a.installed)).count();
             let same_repo = s.configured == b.configured && s.moved == b.moved;
-            let text = if changed > 0 || !same_repo {
+            let done = changed > 0 || !same_repo || optional_changed;
+            let text = if done {
                 "Done"
             } else {
                 "Nothing changed: the terminal was closed, pacman was stopped or sudo refused"
             };
-            ui::set_status(&ui.status, text, changed == 0 && same_repo);
+            ui::set_status(&ui.status, text, !done);
         }
         show(&ui, s);
     });
@@ -316,4 +331,45 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     }
     b.append(&buttons);
     b
+}
+
+/// Optional components: installed or not, with the button that changes it. Returns
+/// whether that changed since the last call.
+fn fill_optional(ui: &Rc<Ui>) -> bool {
+    while let Some(c) = ui.optional.first_child() {
+        ui.optional.remove(&c);
+    }
+    let installed = secrets::installed();
+    let changed = ui.optional_installed.replace(Some(installed)).is_some_and(|before| before != installed);
+    let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
+    texts.append(&gtk::Label::builder().label("Passwords").xalign(0.0).build());
+    let desc = dim(
+        "A password store for apps (oo7, about 24 MB, 8 MB of RAM while logged in): browsers, \
+         VS Code and git keep passwords and tokens in it, encrypted with your login password \
+         and unlocked when you log in. Adds the Passwords page.",
+    );
+    desc.add_css_class("caption");
+    texts.append(&desc);
+    let state = dim(if installed { "Installed" } else { "Not installed" });
+    state.add_css_class("caption");
+    texts.append(&state);
+    b.append(&texts);
+    let btn = gtk::Button::builder().label(if installed { "Remove…" } else { "Install…" }).valign(gtk::Align::Center).build();
+    if !installed {
+        btn.add_css_class("suggested-action");
+    }
+    {
+        let ui = ui.clone();
+        btn.connect_clicked(move |_| {
+            if installed {
+                run(&ui, Some(secrets::remove_script()), "remove Passwords (oo7)");
+            } else {
+                run(&ui, Some(secrets::install_script()), "install Passwords (oo7)");
+            }
+        });
+    }
+    b.append(&btn);
+    ui.optional.append(&b);
+    changed
 }
