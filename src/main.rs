@@ -17,6 +17,7 @@
 //!   pivos-settings defaults set KIND APP.desktop   change one (kinds: see defaults list)
 
 mod audio;
+mod clock;
 mod defapps;
 mod diag;
 mod displays;
@@ -36,7 +37,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | mouse]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | mouse | time]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -121,6 +122,13 @@ fn main() -> ExitCode {
         ["packages"] => match packages::query() {
             Ok(s) => {
                 print!("{}", packages::as_text(&s));
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(&e),
+        },
+        ["time"] => match clock::query() {
+            Ok(s) => {
+                print!("{}", clock::as_text(&s));
                 ExitCode::SUCCESS
             }
             Err(e) => fail(&e),

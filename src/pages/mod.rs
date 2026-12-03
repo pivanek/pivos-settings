@@ -4,6 +4,7 @@
 mod about;
 mod apps;
 mod appearance;
+mod datetime;
 mod diagnostics;
 mod displays;
 mod keyboard;
@@ -65,6 +66,7 @@ pub fn all() -> Vec<Page> {
         keyboard::PAGE,
         mouse::PAGE,
         language::PAGE,
+        datetime::PAGE,
         apps::PAGE,
         packages::PAGE,
         diagnostics::PAGE,
