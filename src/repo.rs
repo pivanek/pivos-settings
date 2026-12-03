@@ -7,12 +7,14 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// Where the repository is published, tried in order when pacman.conf has no [pivos].
-/// The first is the new home (the PivOS repository), the second the old one.
-const DEFAULT_SERVERS: &[&str] = &[
-    "https://github.com/pivanek/PivOS/releases/download/repo",
-    "https://github.com/pivanek/pivos-settings/releases/download/repo",
-];
+/// Where the repository is published now: the releases of PivOS, made from the releases
+/// of all PivOS apps.
+const NEW_SERVER: &str = "https://github.com/pivanek/PivOS/releases/download/repo";
+/// The first home, in the releases of pivos-settings: only that app, and no longer updated.
+/// Systems installed before the move still have it in pacman.conf.
+const OLD_SERVER: &str = "https://github.com/pivanek/pivos-settings/releases/download/repo";
+/// Tried in order when pacman.conf has no [pivos].
+const DEFAULT_SERVERS: &[&str] = &[NEW_SERVER, OLD_SERVER];
 /// The whole system: Arch does not support updating or installing against an old system.
 const SYSTEM: &str = "sudo pacman -Syu";
 
@@ -30,6 +32,9 @@ pub struct App {
     pub sha256: String,
     /// installed version, if any
     pub installed: Option<String>,
+    /// not installed with pacman, but a program of that name is in the PATH (e.g. a build
+    /// of the app's own checkout in ~/.local/bin)
+    pub elsewhere: Option<String>,
 }
 
 impl App {
@@ -47,11 +52,18 @@ pub struct State {
     pub server: String,
     /// seconds since the list was downloaded
     pub age: Option<u64>,
+    /// pacman.conf has only the old address of [pivos], the list came from the new one
+    pub moved: bool,
 }
 
 impl State {
     pub fn updates(&self) -> Vec<&App> {
         self.apps.iter().filter(|a| a.has_update()).collect()
+    }
+
+    /// pacman itself can install what this list shows
+    pub fn pacman_knows(&self) -> bool {
+        self.configured && !self.moved
     }
 }
 
@@ -74,15 +86,37 @@ fn safe_name(n: &str) -> bool {
     !n.is_empty() && !n.starts_with(['-', '.']) && n.chars().all(|c| c.is_ascii_alphanumeric() || "@._+-:".contains(c))
 }
 
-/// Servers of [pivos] in pacman.conf (with $repo and $arch filled in), else the defaults.
-fn servers() -> Vec<String> {
-    let conf: Vec<String> = out("pacman-conf", &["--repo", "pivos", "Server"])
+/// Servers of [pivos] in pacman.conf, with $repo and $arch filled in.
+fn conf_servers() -> Vec<String> {
+    out("pacman-conf", &["--repo", "pivos", "Server"])
         .unwrap_or_default()
         .lines()
         .map(|l| l.trim().replace("$repo", "pivos").replace("$arch", "x86_64"))
         .filter(|l| safe_url(l))
-        .collect();
-    if conf.is_empty() { DEFAULT_SERVERS.iter().map(|s| s.to_string()).collect() } else { conf }
+        .collect()
+}
+
+/// Where to download the list from: pacman.conf's servers, the new address first when
+/// it has only the old one; the defaults when it has none.
+fn servers(conf: &[String]) -> Vec<String> {
+    if conf.is_empty() {
+        return DEFAULT_SERVERS.iter().map(|s| s.to_string()).collect();
+    }
+    let mut v = conf.to_vec();
+    if v.iter().any(|s| s == OLD_SERVER) && !v.iter().any(|s| s == NEW_SERVER) {
+        v.insert(0, NEW_SERVER.to_string());
+    }
+    v
+}
+
+/// The full path of `name` in the PATH, if it is there.
+fn in_path(name: &str) -> Option<String> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::var("PATH").ok()?.split(':').filter(|d| !d.is_empty()).find_map(|d| {
+        let p = std::path::Path::new(d).join(name);
+        let m = std::fs::metadata(&p).ok()?;
+        (m.is_file() && m.permissions().mode() & 0o111 != 0).then(|| p.to_string_lossy().into_owned())
+    })
 }
 
 fn cache_dir() -> PathBuf {
@@ -160,8 +194,14 @@ fn finish(mut apps: Vec<App>, server: String, age: Option<u64>) -> State {
     let have = installed(&names);
     for a in &mut apps {
         a.installed = have.get(&a.name).cloned();
+        if a.installed.is_none() {
+            a.elsewhere = in_path(&a.name);
+        }
     }
-    State { apps, configured: configured(), server, age }
+    let configured = configured();
+    let conf = conf_servers();
+    let moved = configured && server == NEW_SERVER && !conf.iter().any(|s| s == NEW_SERVER);
+    State { apps, configured, server, age, moved }
 }
 
 /// The list without the network: the last download, or pacman's copy of the database.
@@ -184,7 +224,7 @@ pub fn fetch() -> Result<State, String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let tmp = dir.join("pivos.db.part");
     let tmp_s = tmp.to_string_lossy().into_owned();
-    for server in servers() {
+    for server in servers(&conf_servers()) {
         let url = format!("{server}/pivos.db");
         let ok = out("curl", &["-sfL", "--max-time", "20", "-o", &tmp_s, &url]).is_some();
         let apps = if ok { read_db(&tmp) } else { None };
@@ -229,6 +269,11 @@ pub fn remove_script(app: &App) -> Option<String> {
     crate::packages::remove_script(std::slice::from_ref(&app.name))
 }
 
+/// Changes the old address of [pivos] in /etc/pacman.conf to the new one.
+pub fn move_script() -> String {
+    format!("sudo sed -i 's#^Server *= *{OLD_SERVER}/*$#Server = {NEW_SERVER}#' /etc/pacman.conf && {SYSTEM}")
+}
+
 /// Adds [pivos] to /etc/pacman.conf (not signed yet, like on the PivOS ISO) and updates
 /// the system, so pacman knows the repository from then on.
 pub fn setup_script(server: &str) -> String {
@@ -244,14 +289,22 @@ pub fn as_text(s: &State) -> String {
     let mut t = String::new();
     for a in &s.apps {
         let state = match &a.installed {
-            None => "not installed".to_string(),
+            None => match &a.elsewhere {
+                Some(p) => format!("not a package, but {p} is there"),
+                None => "not installed".to_string(),
+            },
             Some(v) if a.has_update() => format!("installed {v}, update available"),
             Some(v) => format!("installed {v}"),
         };
         t += &format!("{:<20} {:<12} {}\n", a.name, a.version, state);
     }
     let from = if s.server.is_empty() { "pacman's database" } else { &s.server };
-    t + &format!("repository in pacman.conf: {}; list from {from}\n", if s.configured { "yes" } else { "no" })
+    let conf = match (s.configured, s.moved) {
+        (false, _) => "no",
+        (true, true) => "yes, the old address",
+        (true, false) => "yes",
+    };
+    t + &format!("repository in pacman.conf: {conf}; list from {from}\n")
 }
 
 #[cfg(test)]
@@ -276,6 +329,15 @@ mod tests {
     }
 
     #[test]
+    fn new_address_is_tried_first() {
+        let old = vec![OLD_SERVER.to_string()];
+        assert_eq!(servers(&old), [NEW_SERVER, OLD_SERVER]);
+        let mirror = vec!["https://m.org/r".to_string()];
+        assert_eq!(servers(&mirror), mirror);
+        assert_eq!(servers(&[]), DEFAULT_SERVERS);
+    }
+
+    #[test]
     fn scripts() {
         let apps = parse_db(DB);
         let shot = &apps[1];
@@ -287,6 +349,7 @@ mod tests {
         assert_eq!(install_script(&[&apps[0]], false, "https://x.org/repo"), None);
         assert_eq!(install_script(&[shot], false, "https://x.org/$(id)"), None);
         assert_eq!(install_script(&[], true, ""), None);
+        assert!(move_script().starts_with("sudo sed -i 's#^Server *= *https://github.com/pivanek/pivos-settings/releases/download/repo/*$#Server = https://github.com/pivanek/PivOS/releases/download/repo#' /etc/pacman.conf"));
         assert!(setup_script("https://x.org/repo").contains("Server = %s\\n' 'https://x.org/repo' | sudo tee -a"));
     }
 }

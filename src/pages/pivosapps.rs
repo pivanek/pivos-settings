@@ -33,6 +33,7 @@ struct Ui {
     fetching: Cell<bool>,
     summary: gtk::Label,
     setup: gtk::Box,
+    moved: gtk::Box,
     update_all: gtk::Button,
     check: gtk::Button,
     list: gtk::Box,
@@ -58,6 +59,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         fetching: Cell::new(false),
         summary: dim(""),
         setup: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        moved: gtk::Box::new(gtk::Orientation::Vertical, 8),
         update_all: gtk::Button::builder().label("Update all…").css_classes(["suggested-action"]).visible(false).build(),
         check: gtk::Button::with_mnemonic("_Check for updates"),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
@@ -77,6 +79,20 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     ui.setup.append(&g);
     ui.setup.set_visible(false);
     page.append(&ui.setup);
+
+    // systems from before the move: pacman.conf has the old address, which has only Settings
+    let (g, inner) = ui::group("Repository moved");
+    inner.append(&dim(
+        "The PivOS repository has a new address with more apps; /etc/pacman.conf still has \
+         the old one, which is no longer updated. Until it is changed, apps are installed \
+         here from downloaded files and do not get updates with the rest of the system.",
+    ));
+    let move_btn = gtk::Button::builder().label("Use the new address…").halign(gtk::Align::Start).build();
+    move_btn.add_css_class("suggested-action");
+    inner.append(&move_btn);
+    ui.moved.append(&g);
+    ui.moved.set_visible(false);
+    page.append(&ui.moved);
 
     let (g, inner) = ui::group("Apps");
     inner.append(&ui.summary);
@@ -118,7 +134,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     {
         let ui = ui.clone();
         ui.update_all.clone().connect_clicked(move |_| {
-            let script = ui.shown.borrow().as_ref().and_then(|s| repo::install_script(&s.updates(), s.configured, &s.server));
+            let script = ui.shown.borrow().as_ref().and_then(|s| repo::install_script(&s.updates(), s.pacman_knows(), &s.server));
             run(&ui, script, "update the apps");
         });
     }
@@ -128,6 +144,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
             let server = ui.shown.borrow().as_ref().map(|s| s.server.clone()).unwrap_or_default();
             run(&ui, Some(repo::setup_script(&server)), "set up the repository");
         });
+    }
+    {
+        let ui = ui.clone();
+        move_btn.connect_clicked(move |_| run(&ui, Some(repo::move_script()), "change the address of the repository"));
     }
     {
         let ui = ui.clone();
@@ -197,12 +217,13 @@ fn reread(ui: &Rc<Ui>) {
         // say what happened: the terminal shows it, but it may be closed already
         if let Some(b) = before {
             let changed = s.apps.iter().filter(|a| b.apps.iter().any(|o| o.name == a.name && o.installed != a.installed)).count();
-            let text = if changed > 0 || s.configured != b.configured {
+            let same_repo = s.configured == b.configured && s.moved == b.moved;
+            let text = if changed > 0 || !same_repo {
                 "Done"
             } else {
                 "Nothing changed: the terminal was closed, pacman was stopped or sudo refused"
             };
-            ui::set_status(&ui.status, text, changed == 0 && s.configured == b.configured);
+            ui::set_status(&ui.status, text, changed == 0 && same_repo);
         }
         show(&ui, s);
     });
@@ -213,7 +234,8 @@ fn show(ui: &Rc<Ui>, s: State) {
         return;
     }
     ui.setup.set_visible(!s.configured);
-    let installed = s.apps.iter().filter(|a| a.installed.is_some()).count();
+    ui.moved.set_visible(s.moved);
+    let installed = s.apps.iter().filter(|a| a.installed.is_some() || a.elsewhere.is_some()).count();
     let updates = s.updates().len();
     let n = s.apps.len();
     let mut text = format!("{n} app{}, {installed} installed", if n == 1 { "" } else { "s" });
@@ -247,10 +269,11 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     let desc = dim(&a.description);
     desc.add_css_class("caption");
     texts.append(&desc);
-    let version = match &a.installed {
-        None => format!("{} · {}", a.version, packages::size_text(a.bytes)),
-        Some(v) if a.has_update() => format!("Installed {v} · {} available", a.version),
-        Some(v) => format!("Installed {v}"),
+    let version = match (&a.installed, &a.elsewhere) {
+        (None, Some(p)) => format!("{} available · not a package: {p} is installed", a.version),
+        (None, None) => format!("{} · {}", a.version, packages::size_text(a.bytes)),
+        (Some(v), _) if a.has_update() => format!("Installed {v} · {} available", a.version),
+        (Some(v), _) => format!("Installed {v}"),
     };
     let v = dim(&version);
     v.add_css_class("caption");
@@ -261,12 +284,14 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     let ui2 = ui.clone();
     let install = |label: &str, what: String| {
         let btn = gtk::Button::with_label(label);
-        let script = repo::install_script(&[a], s.configured, &s.server);
+        let script = repo::install_script(&[a], s.pacman_knows(), &s.server);
         let ui = ui2.clone();
         btn.connect_clicked(move |_| run(&ui, script.clone(), &what));
         btn
     };
     match &a.installed {
+        // a second copy as a package would only hide one of them in the PATH
+        None if a.elsewhere.is_some() => {}
         None => {
             let btn = install("Install…", format!("install {}", a.name));
             btn.add_css_class("suggested-action");
