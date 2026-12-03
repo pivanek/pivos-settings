@@ -335,6 +335,29 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
     }
     search.connect_stop_search(|s| s.set_text(""));
 
+    // Tab leaves the list (arrows walk it): every row is focusable, and focusing a row
+    // selects its page, so Tab used to switch pages one by one
+    {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let (stack, search) = (stack.clone(), search.clone());
+        keys.connect_key_pressed(move |_, key, _, mods| {
+            use gtk::gdk::Key;
+            let back = key == Key::ISO_Left_Tab || (key == Key::Tab && mods.contains(gtk::gdk::ModifierType::SHIFT_MASK));
+            if back {
+                search.grab_focus();
+            } else if key == Key::Tab {
+                if let Some(page) = stack.visible_child() {
+                    page.child_focus(gtk::DirectionType::TabForward);
+                }
+            } else {
+                return glib::Propagation::Proceed;
+            }
+            glib::Propagation::Stop
+        });
+        list.add_controller(keys);
+    }
+
     // Ctrl+F
     let shortcuts = gtk::ShortcutController::new();
     shortcuts.set_scope(gtk::ShortcutScope::Global);

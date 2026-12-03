@@ -241,6 +241,8 @@ fn show_source(ui: &Ui, source: Source) {
 }
 
 fn check_updates(ui: &Rc<Ui>) {
+    // a button that is made insensitive loses the keyboard focus: give it back afterwards
+    let focused = ui.check.has_focus();
     ui.check.set_sensitive(false);
     note(ui, "Checking…");
     let ui = ui.clone();
@@ -272,6 +274,9 @@ fn check_updates(ui: &Rc<Ui>) {
         };
         note(&ui, &text);
         ui::log(ui::Event::Info, &text);
+        if focused {
+            if ui.update.is_visible() { ui.update.grab_focus() } else { ui.check.grab_focus() };
+        }
     });
 }
 

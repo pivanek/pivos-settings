@@ -226,7 +226,9 @@ checkbutton check:checked { background: @pv_primary; border-color: @pv_primary_e
 
 scale trough { background: @pv_seam_hi; min-height: 4px; border-radius: 2px; }
 scale highlight { background: @pv_keyword; border-radius: 2px; }
-scale slider { background: @pv_knob; border: 2px solid @pv_ground; min-width: 14px; min-height: 14px; border-radius: 8px; box-shadow: none; }
+scale slider { background: @pv_knob; border: 2px solid @pv_ground; min-width: 14px; min-height: 14px; border-radius: 8px; box-shadow: none;
+  /* 18px with the border; -7px each side leaves the 4px of the trough (a negative size warns) */
+  margin: -7px; }
 scale value { font-family: "Adwaita Mono", monospace; font-feature-settings: "tnum"; color: @pv_number; min-width: 3.5em; }
 scale marks, scale mark { color: @pv_muted; }
 
