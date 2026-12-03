@@ -56,7 +56,7 @@ pub fn zones() -> Vec<String> {
 pub fn script(old: &State, new: &State, zones: &[String]) -> Option<String> {
     let mut steps = Vec::new();
     if new.timezone != old.timezone {
-        if !zones.iter().any(|z| *z == new.timezone) {
+        if !zones.contains(&new.timezone) {
             return None;
         }
         steps.push(format!("sudo timedatectl set-timezone {}", new.timezone));

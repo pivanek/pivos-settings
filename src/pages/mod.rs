@@ -13,6 +13,7 @@ mod mouse;
 mod network;
 mod packages;
 mod sound;
+mod startup;
 
 pub struct Page {
     /// stable name, used by `pivos-settings --page NAME`
@@ -68,6 +69,7 @@ pub fn all() -> Vec<Page> {
         language::PAGE,
         datetime::PAGE,
         apps::PAGE,
+        startup::PAGE,
         packages::PAGE,
         diagnostics::PAGE,
     ]

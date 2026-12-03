@@ -17,6 +17,7 @@
 //!   pivos-settings defaults set KIND APP.desktop   change one (kinds: see defaults list)
 
 mod audio;
+mod autostart;
 mod clock;
 mod defapps;
 mod diag;
@@ -37,7 +38,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | mouse | time]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | mouse | time | autostart list|run]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -133,6 +134,20 @@ fn main() -> ExitCode {
             }
             Err(e) => fail(&e),
         },
+        ["autostart", "list"] => {
+            print!("{}", autostart::as_text());
+            ExitCode::SUCCESS
+        }
+        ["autostart", "run"] => {
+            let (started, errors) = autostart::run();
+            for name in started {
+                println!("started {name}");
+            }
+            for e in &errors {
+                eprintln!("pivos-settings: {e}");
+            }
+            if errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+        }
         ["mouse"] => {
             print!("{}", pointer::as_text());
             ExitCode::SUCCESS
