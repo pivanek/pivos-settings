@@ -16,8 +16,16 @@ pub fn run(start_page: Option<String>) -> ExitCode {
     if std::env::var_os("GSK_RENDERER").is_none() {
         std::env::set_var("GSK_RENDERER", "cairo");
     }
+    // a debug build (cargo run, cargo watch) runs next to the installed app; otherwise it
+    // would only raise the window of the one already running and exit
+    let flags = if cfg!(debug_assertions) {
+        gtk::gio::ApplicationFlags::NON_UNIQUE
+    } else {
+        gtk::gio::ApplicationFlags::empty()
+    };
     let app = gtk::Application::builder()
         .application_id(APP_ID)
+        .flags(flags)
         .build();
     app.connect_activate(move |app| {
         // a second launch only raises the window that is already open

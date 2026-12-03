@@ -12,10 +12,14 @@ cargo test --release
 tools/build-repo.sh      # balíček + pacman repozitář v out/repo/ (jako běžný uživatel)
 tools/install-user.sh    # instalace do ~/.local (--uninstall ji odebere)
 tools/measure-ram.sh     # paměť po startu stránek v headless labwc (limit MAX_RSS, výchozí 65 MB)
+
+cargo watch -x 'run -- --page about'                   # po uložení přeloží a znovu otevře stránku
+GTK_DEBUG=interactive cargo run -- --page about        # s GTK Inspectorem (widgety, CSS)
 ```
 
-`cargo` je z rustup (`~/.cargo/bin` nemusí být v PATH). `Cargo.lock` se commituje,
-balíček se staví s `--locked`.
+`cargo` je `/usr/bin/cargo` z balíčku rustup, `cargo watch` z balíčku `cargo-watch`.
+Ladicí sestavení (`cargo run`) běží vedle nainstalované aplikace (`NON_UNIQUE`), release
+jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček se staví s `--locked`.
 
 ## Struktura
 
