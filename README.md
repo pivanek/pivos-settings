@@ -57,8 +57,12 @@ pivos-settings packages                       packages, unused dependencies, cac
 ```
 
 Updates: Packages > Check for updates asks GitHub for the newest release (only when you click
-it). Updating runs `sudo pacman -Syu` in a terminal, because Arch does not support updating
-single packages.
+it). The button next to it then installs it in a terminal:
+
+- package with the `[pivos]` repository: `sudo pacman -Syu`, because Arch does not support
+  updating single packages
+- package without `[pivos]`: `sudo pacman -Syu`, then the package downloaded from GitHub
+- `tools/install-user.sh`: `git pull --ff-only` in its checkout and `tools/install-user.sh` again
 
 ## Where settings are stored
 

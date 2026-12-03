@@ -22,7 +22,8 @@ fi
 command -v cargo >/dev/null || die "cargo is missing (Rust: sudo pacman -S rustup && rustup default stable)"
 
 echo ">> Building pivos-settings (release)"
-cargo build --release --locked --manifest-path "$SRC/Cargo.toml"
+# remembered in the binary: Packages > Install the update pulls and builds here
+PIVOS_SETTINGS_CHECKOUT=$SRC cargo build --release --locked --manifest-path "$SRC/Cargo.toml"
 
 install -Dm755 "$SRC/target/release/pivos-settings" "$BIN"
 # the entry was called pivos-settings.desktop before it was named after the app id

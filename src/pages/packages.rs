@@ -39,6 +39,10 @@ struct Ui {
     check: gtk::Button,
     update: gtk::Button,
     source: RefCell<Source>,
+    /// what the update button runs
+    script: RefCell<Option<String>>,
+    /// an update was started in a terminal: look at the result when the window is used again
+    updating: Cell<bool>,
     unused: gtk::Label,
     remove_unused: gtk::Button,
     cache: gtk::Label,
@@ -73,8 +77,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         version: value(),
         update_note: dim(""),
         check: gtk::Button::with_label("Check for updates"),
-        update: gtk::Button::builder().label("Update the system…").css_classes(["suggested-action"]).visible(false).build(),
-        source: RefCell::new(Source::Unpackaged),
+        update: gtk::Button::builder().css_classes(["suggested-action"]).visible(false).build(),
+        source: RefCell::new(Source::Unknown),
+        script: RefCell::new(None),
+        updating: Cell::new(false),
         unused: value(),
         remove_unused: gtk::Button::with_label("Remove unused…"),
         cache: value(),
@@ -143,9 +149,24 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     }
     {
         let ui = ui.clone();
-        ui.update.clone().connect_clicked(move |_| match ui::open_terminal(update::UPDATE) {
-            Ok(()) => ui::set_status(&ui.status, "Opened a terminal to update the system", false),
-            Err(e) => ui::set_status(&ui.status, &e, true),
+        ui.update.clone().connect_clicked(move |_| {
+            let Some(script) = ui.script.borrow().clone() else { return };
+            match ui::open_terminal(&script) {
+                Ok(()) => {
+                    ui.updating.set(true);
+                    ui::set_status(&ui.status, "Opened a terminal to install the update", false);
+                }
+                Err(e) => ui::set_status(&ui.status, &e, true),
+            }
+        });
+    }
+    {
+        let ui = ui.clone();
+        win.connect_is_active_notify(move |w| {
+            if w.is_active() && ui.updating.get() {
+                let ui = ui.clone();
+                ui::bg(update::source, move |s| show_source(&ui, s));
+            }
         });
     }
     {
@@ -202,10 +223,18 @@ fn note(ui: &Ui, text: &str) {
 
 /// After an update from the terminal the new version is on disk, the old one is running.
 fn show_source(ui: &Ui, source: Source) {
-    if let Source::Repo(v) | Source::NoRepo(v) = &source {
-        if update::newer(v, update::VERSION) {
-            note(ui, &format!("Version {v} is installed. Close and open Settings to use it."));
-            ui.update.set_visible(false);
+    let installed = match &source {
+        Source::Repo(v) | Source::NoRepo(v) if update::newer(v, update::VERSION) => Some(format!("Version {v}")),
+        Source::Checkout(_) | Source::Unknown if update::replaced() => Some("A new build".to_string()),
+        _ => None,
+    };
+    if let Some(what) = installed {
+        let text = format!("{what} is installed. Close and open Settings to use it.");
+        note(ui, &text);
+        ui.update.set_visible(false);
+        // the note may be scrolled out of sight
+        if ui.updating.replace(false) {
+            ui::set_status(&ui.status, &text, false);
         }
     }
     ui.source.replace(source);
@@ -221,18 +250,25 @@ fn check_updates(ui: &Rc<Ui>) {
         let text = match r {
             Err(e) => e,
             Ok(v) if !update::newer(&v, update::VERSION) => "This is the newest version.".to_string(),
-            Ok(v) => match &*ui.source.borrow() {
-                Source::Repo(_) => {
-                    ui.update.set_visible(true);
-                    format!("Version {v} is available. It is installed together with all other system updates.")
-                }
-                Source::NoRepo(_) => {
-                    format!("Version {v} is available, but the [pivos] repository is not in /etc/pacman.conf (see the README).")
-                }
-                Source::Unpackaged => format!(
-                    "Version {v} is available. This one is not a package: update its checkout and run tools/install-user.sh."
-                ),
-            },
+            Ok(v) => {
+                let source = ui.source.borrow();
+                let script = update::script(&source, &v);
+                ui.update.set_visible(script.is_some());
+                ui.update.set_label(match &*source {
+                    Source::Repo(_) | Source::NoRepo(_) => "Update the system…",
+                    _ => "Install the update…",
+                });
+                *ui.script.borrow_mut() = script;
+                let how = match &*source {
+                    Source::Repo(_) => "It is installed together with all other system updates.".to_string(),
+                    Source::NoRepo(_) => "The [pivos] repository is not in /etc/pacman.conf, so the system is updated and \
+                         then the package from GitHub is installed."
+                        .to_string(),
+                    Source::Checkout(dir) => format!("It is pulled into {dir}, built there and installed for your user."),
+                    Source::Unknown => "This one is not a package and its sources are not known: install it as the README says.".to_string(),
+                };
+                format!("Version {v} is available. {how}")
+            }
         };
         note(&ui, &text);
         ui::log(ui::Event::Info, &text);
