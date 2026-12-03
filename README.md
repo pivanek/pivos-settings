@@ -85,6 +85,8 @@ Needs Rust, GTK 4 and, for the package, base-devel.
 - `tools/build-repo.sh`: the package (`packaging/PKGBUILD`) and a pacman repository in
   `out/repo/`. PivOS's `build.sh` copies it into the ISO when this repository is cloned
   next to PivOS.
+- Memory: `tools/measure-ram.sh` starts pages in a headless labwc of its own and fails
+  above `MAX_RSS` (65 MB by default). Run it after every change.
 - Release: bump `version` in `Cargo.toml`, commit and push the tag `vX.Y.Z`. GitHub Actions
   builds the package and updates the `repo` release, which is the `[pivos]` repository.
 

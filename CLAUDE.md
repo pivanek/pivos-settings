@@ -11,6 +11,7 @@ cargo build --release
 cargo test --release
 tools/build-repo.sh      # balíček + pacman repozitář v out/repo/ (jako běžný uživatel)
 tools/install-user.sh    # instalace do ~/.local (--uninstall ji odebere)
+tools/measure-ram.sh     # paměť po startu stránek v headless labwc (limit MAX_RSS, výchozí 65 MB)
 ```
 
 `cargo` je z rustup (`~/.cargo/bin` nemusí být v PATH). `Cargo.lock` se commituje,
@@ -37,7 +38,9 @@ to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
 - Vykreslování je `GSK_RENDERER=cairo` (GL/Vulkan berou několikanásobek).
 - Paměť: stránka se vytvoří, až když se otevře (`build_shown_page`). Ikony jen jednoduché
   vektorové (některé „legacy“ ikony v Adwaita mají vložené velké obrázky, jedna stála
-  29 MB) a vlastní obrázky v PNG (SVG spouští pomocný proces). Spotřebu měřit, neodhadovat.
+  29 MB) a vlastní obrázky v PNG (SVG spouští pomocný proces). Spotřebu měřit, neodhadovat:
+  po každé změně kódu `cargo build --release && tools/measure-ram.sh` (nová stránka se
+  přidá do argumentů). Prosinec 2026: 55–59 MB RSS, ~32 MB PSS na každé stránce.
 - Jen nativní GTK widgety. Vzhled „Dev Console“: záznam je v `DESIGN.md` a
   `.impeccable/` v repozitáři PivOS. Barvy jen přes tokeny `pv_*`, aby fungovaly palety.
 - Uživatelovy soubory se nepřepisují: zapisuje se do `~/.config/pivos/`, labwc
