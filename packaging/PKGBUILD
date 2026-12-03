@@ -1,7 +1,7 @@
 # PivOS Settings, built from this checkout (the PKGBUILD lives in the project, it is not
 # meant for the AUR). Build: tools/build-repo.sh (package + pacman repo database).
 pkgname=pivos-settings
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc="PivOS Settings: displays, appearance, keyboard, language, network, sound, default apps, packages, diagnostics"
 arch=('x86_64')
