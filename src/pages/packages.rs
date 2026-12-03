@@ -23,6 +23,7 @@ pub const PAGE: Page = Page {
         "Balíčky", "Aplikace", "Odinstalovat", "Odebrat aplikaci", "Nepoužívané závislosti",
         "Mezipaměť", "Vyčistit", "Místo na disku", "Aktualizace", "Verze",
     ],
+    available: super::always,
     build,
 };
 

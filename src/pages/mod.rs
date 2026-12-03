@@ -29,6 +29,9 @@ pub struct Page {
     /// what the search finds this page by: the settings and values on it, in English
     /// and Czech (matching ignores case and diacritics)
     pub keywords: &'static [&'static str],
+    /// whether the page is listed: a page for an optional package only when it is
+    /// installed (checked again when the window gets the focus back)
+    pub available: fn() -> bool,
     /// builds the page; called once, when the page is shown for the first time
     pub build: fn(&gtk::ApplicationWindow) -> gtk::Widget,
 }
@@ -52,6 +55,11 @@ impl Section {
             Section::System => "System",
         }
     }
+}
+
+/// `available` of the pages that are always listed.
+pub fn always() -> bool {
+    true
 }
 
 /// The id of the page shown as the computer card above the groups.

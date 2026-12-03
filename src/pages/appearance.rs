@@ -19,6 +19,7 @@ pub const PAGE: Page = Page {
         "Background colour", "Custom theme", "Window colours", "Panel", "Terminal colours",
         "Vzhled", "Motiv", "Tmavý", "Světlý", "Barvy", "Paleta", "Barva pozadí", "Vlastní",
     ],
+    available: super::always,
     build,
 };
 

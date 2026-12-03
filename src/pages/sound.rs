@@ -24,6 +24,7 @@ pub const PAGE: Page = Page {
         "Zvuk", "Hlasitost", "Výstup", "Reproduktory", "Sluchátka", "Mikrofon", "Ztlumit",
         "Aplikace",
     ],
+    available: super::always,
     build,
 };
 

@@ -21,6 +21,7 @@ pub const PAGE: Page = Page {
         "Myš", "Touchpad", "Rychlost", "Citlivost", "Akcelerace", "Zrychlení", "Hry",
         "Přirozené posouvání", "Posouvání", "Rolování", "Levák", "Tlačítka", "Klepnutí",
     ],
+    available: super::always,
     build,
 };
 

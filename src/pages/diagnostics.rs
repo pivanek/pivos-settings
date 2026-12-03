@@ -23,6 +23,7 @@ pub const PAGE: Page = Page {
         "EDID", "Driver", "Black screen", "Flicker", "Hotplug", "Xwayland",
         "Ladění", "Chyba", "Problém", "Hlášení", "Ovladač", "Černá obrazovka", "Bliká",
     ],
+    available: super::always,
     build,
 };
 

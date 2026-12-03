@@ -23,6 +23,7 @@ pub const PAGE: Page = Page {
         "Obrazovka", "Rozlišení", "Obnovovací frekvence", "Otočení", "Na výšku", "Měřítko",
         "Uspořádání", "Hlavní monitor", "Vypnout monitor",
     ],
+    available: super::always,
     build,
 };
 

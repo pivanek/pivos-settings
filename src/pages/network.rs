@@ -20,6 +20,7 @@ pub const PAGE: Page = Page {
         "VPN", "WireGuard", "OpenVPN", "IP address", "NetworkManager", "nmtui",
         "Síť", "Bezdrátová", "Kabel", "Heslo", "Skrytá síť", "Připojit",
     ],
+    available: super::always,
     build,
 };
 

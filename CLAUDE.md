@@ -29,7 +29,7 @@ balíček se staví s `--locked`.
 - `data/`: ikona a launcher, `packaging/PKGBUILD`, `.github/workflows/release.yml`
 
 Nová stránka: modul v `src/pages/` s konstantou `PAGE` (id, title, section, icon, keywords
-anglicky i česky, build) a řádek v `all()`. Stránky jedné sekce musí být vedle sebe, hlídá
+anglicky i česky, available, build; `available` skryje stránku volitelné součásti, když chybí) a řádek v `all()`. Stránky jedné sekce musí být vedle sebe, hlídá
 to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
 
 ## Pravidla kódu

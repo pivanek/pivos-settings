@@ -19,6 +19,7 @@ pub const PAGE: Page = Page {
         "Repeat", "Repeat delay", "Repeat rate", "NumLock", "QWERTY", "QWERTZ", "US", "Czech",
         "Klávesnice", "Rozložení", "Přepínání", "Opakování", "Česká", "Anglická",
     ],
+    available: super::always,
     build,
 };
 

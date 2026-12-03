@@ -21,6 +21,7 @@ pub const PAGE: Page = Page {
         "Výchozí aplikace", "Prohlížeč", "Terminál", "Konzole", "Editor", "Správce souborů",
         "Soubory", "Pošta", "Obrázky", "Fotky", "Hudba", "Otevřít v",
     ],
+    available: super::always,
     build,
 };
 

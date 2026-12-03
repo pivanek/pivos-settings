@@ -23,6 +23,7 @@ pub const PAGE: Page = Page {
         "Jádra", "Paměť", "Grafika", "Grafická karta", "Ovladač", "Disk", "Úložiště",
         "Volné místo", "Síť", "Baterie", "Informace", "O systému",
     ],
+    available: super::always,
     build,
 };
 

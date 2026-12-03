@@ -18,6 +18,7 @@ pub const PAGE: Page = Page {
         "Units", "Install language", "Czech", "English",
         "Jazyk", "Čeština", "Angličtina", "Formát", "Datum", "Čas", "Čísla", "Měna", "Region",
     ],
+    available: super::always,
     build,
 };
 

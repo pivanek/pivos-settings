@@ -22,6 +22,7 @@ pub const PAGE: Page = Page {
         "Datum", "Čas", "Hodiny", "Časové pásmo", "Automatický čas", "Synchronizace",
         "Hardwarové hodiny",
     ],
+    available: super::always,
     build,
 };
 

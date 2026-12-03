@@ -22,6 +22,7 @@ pub const PAGE: Page = Page {
         "Aplikace PivOS", "Instalovat", "Nainstalovat", "Aktualizace", "Aktualizovat", "Obchod",
         "Software", "Repozitář",
     ],
+    available: super::always,
     build,
 };
 

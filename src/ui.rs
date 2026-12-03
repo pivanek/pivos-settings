@@ -217,6 +217,7 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
         sub: gtk::Label,
         title: &'static str,
         keywords: &'static [&'static str],
+        available: fn() -> bool,
     }
     let mut rows = Vec::new();
     let mut sections = std::collections::HashMap::new();
@@ -236,8 +237,9 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
             page_row(page, &sub)
         };
         row.set_widget_name(page.id);
+        row.set_visible((page.available)());
         list.append(&row);
-        rows.push(Row { row, sub, title: page.title, keywords: page.keywords });
+        rows.push(Row { row, sub, title: page.title, keywords: page.keywords, available: page.available });
     }
 
     // a group title above the first shown row of each section (hidden rows are skipped,
@@ -304,7 +306,7 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
             let searching = !query.trim().is_empty();
             let mut first = None;
             for r in rows.iter() {
-                let hit = search::matches(&query, r.title, r.keywords);
+                let hit = if (r.available)() { search::matches(&query, r.title, r.keywords) } else { None };
                 r.row.set_visible(hit.is_some());
                 let hits = hit.unwrap_or_default();
                 r.sub.set_visible(searching && !hits.is_empty());
@@ -334,6 +336,16 @@ fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &[pages::Pag
         });
     }
     search.connect_stop_search(|s| s.set_text(""));
+    // a page for an optional package comes or goes after a terminal installed or removed
+    // it: check again whenever the window gets the focus back
+    {
+        let search = search.clone();
+        win.connect_is_active_notify(move |w| {
+            if w.is_active() {
+                search.emit_by_name::<()>("search-changed", &[]);
+            }
+        });
+    }
 
     // Tab leaves the list (arrows walk it): every row is focusable, and focusing a row
     // selects its page, so Tab used to switch pages one by one

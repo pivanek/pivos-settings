@@ -19,6 +19,7 @@ pub const PAGE: Page = Page {
         "Steam", "Discord", "Background apps",
         "Po spuštění", "Po přihlášení", "Automatické spuštění", "Spouštění",
     ],
+    available: super::always,
     build,
 };
 
