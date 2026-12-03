@@ -1,27 +1,30 @@
 # Plan
 
-Nothing under "New settings" or "Later" starts before "First" is done.
+Polishing ("First") goes on alongside; new pages were started on request (December 2026).
 
 ## First: polish what is there
 
 - **Optimisation**: less memory and less work, faster start.
 - **Smoother**: make the app feel smoother to use.
 
+Polished so far (December 2026): Tab leaves the sidebar instead of switching pages, the
+focus stays put after "Check for updates", tools/measure-ram.sh. Known: GTK warns
+"Trying to measure …" for sidebar rows while searching (harmless, cause not found).
+
 ## New settings
+
+Done: Mouse & Touchpad, Date & Time, Startup Apps (December 2026).
 
 Everyday:
 
 - **Updates**: the whole system (the app's own version is already on Packages): available updates, run them in a terminal, say when a restart is needed
   (new kernel). Builds on Packages.
-- **Mouse and touchpad**: speed, acceleration (off for games), natural scrolling, tap to click.
 - **Bluetooth**: pair and connect devices.
-- **Date and time**: time zone, synchronisation.
 - **Power and lock**: screen off, lock, sleep, battery, power profile. Likely needs new packages.
 
 Desktop:
 
 - **Keyboard shortcuts**: show and edit the labwc ones.
-- **Startup apps**: what runs after login, on or off.
 - **Night light**: warmer colours in the evening. Needs a small program.
 - **Wallpaper, font and cursor**: in Appearance.
 
