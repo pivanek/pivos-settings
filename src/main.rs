@@ -13,6 +13,7 @@
 //!   pivos-settings theme export NAME FILE / theme import FILE   share palettes as JSON
 //!   pivos-settings theme ensure       write the theme files once (labwc autostart)
 //!   pivos-settings packages           installed packages, unused dependencies, cache size
+//!   pivos-settings pivos-apps         PivOS's own apps: downloads the list, shows what is installed
 //!   pivos-settings defaults list      default apps: kind, current app, installed choices
 //!   pivos-settings defaults set KIND APP.desktop   change one (kinds: see defaults list)
 
@@ -28,6 +29,7 @@ mod net;
 mod packages;
 mod pages;
 mod pointer;
+mod repo;
 mod search;
 mod sysinfo;
 mod theme;
@@ -38,7 +40,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | mouse | time | autostart list|run]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -123,6 +125,13 @@ fn main() -> ExitCode {
         ["packages"] => match packages::query() {
             Ok(s) => {
                 print!("{}", packages::as_text(&s));
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(&e),
+        },
+        ["pivos-apps"] => match repo::fetch() {
+            Ok(s) => {
+                print!("{}", repo::as_text(&s));
                 ExitCode::SUCCESS
             }
             Err(e) => fail(&e),

@@ -24,7 +24,7 @@ balíček se staví s `--locked`.
   `row`, `footer`, `bg`, `watch`, `open_terminal`, `set_status`, `log`)
 - `src/pages/`: stránky; `mod.rs` je jejich registr
 - `src/*.rs`: backendy bez GUI (displays, theme, net, audio, locale, labwc, defapps, packages,
-  pointer = myš v rc.xml, clock = timedatectl, autostart = XDG autostart, ...)
+  pointer = myš v rc.xml, clock = timedatectl, autostart = XDG autostart, repo = aplikace z [pivos], ...)
 - `src/style.css`: vzhled; blok `@define-color pv_*` nahrazuje za běhu `theme.rs`
 - `data/`: ikona a launcher, `packaging/PKGBUILD`, `.github/workflows/release.yml`
 

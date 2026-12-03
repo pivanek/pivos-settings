@@ -13,7 +13,7 @@ focus stays put after "Check for updates", tools/measure-ram.sh. Known: GTK warn
 
 ## New settings
 
-Done: Mouse & Touchpad, Date & Time, Startup Apps (December 2026).
+Done: Mouse & Touchpad, Date & Time, Startup Apps, PivOS Apps (December 2026).
 
 Everyday:
 

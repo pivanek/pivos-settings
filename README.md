@@ -20,6 +20,7 @@ start, about 57 MB in tools that also count shared libraries (RSS).
 | Date & Time  | Time zone, automatic time (NTP), hardware clock for Windows dual boot   |
 | Default Apps | Browser, terminal, code editor, file manager, mail, media, PDF           |
 | Startup Apps | What starts after login (~/.config/autostart), on/off, add, remove        |
+| PivOS Apps   | Install, update, remove PivOS's own apps ([pivos] repository)            |
 | Packages     | Update this app; remove applications, unused dependencies, package cache |
 | Diagnostics  | Display report with likely problems at the top                           |
 
@@ -57,6 +58,7 @@ pivos-settings theme export NAME FILE | import FILE
 pivos-settings theme ensure                   write the theme files once (at login)
 pivos-settings defaults list | set KIND APP   default apps, e.g. set terminal foot.desktop
 pivos-settings packages                       packages, unused dependencies, cache size
+pivos-settings pivos-apps                     apps of the [pivos] repository (downloads its list)
 pivos-settings mouse                          mouse and touchpad settings
 pivos-settings time                           time zone, automatic time, hardware clock
 pivos-settings autostart list|run             apps started after login; run starts them (labwc autostart)
