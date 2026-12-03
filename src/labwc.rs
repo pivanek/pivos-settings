@@ -123,7 +123,7 @@ fn set_rc_section(section: &str, values: &[(&str, String)]) -> Result<(), String
 }
 
 /// Byte range of the inside of the first <section>...</section>, outside comments.
-fn section_span(text: &str, section: &str) -> Option<(usize, usize)> {
+pub(crate) fn section_span(text: &str, section: &str) -> Option<(usize, usize)> {
     let open = format!("<{section}>");
     let close = format!("</{section}>");
     let mut pos = 0;
@@ -147,7 +147,7 @@ fn set_keyboard_values(text: &str, values: &[(&str, String)]) -> String {
     set_section_values(text, "keyboard", values)
 }
 
-fn set_section_values(text: &str, section: &str, values: &[(&str, String)]) -> String {
+pub(crate) fn set_section_values(text: &str, section: &str, values: &[(&str, String)]) -> String {
     let open_s = format!("<{section}>");
     let mut text = if text.trim().is_empty() {
         "<?xml version=\"1.0\"?>\n<labwc_config>\n</labwc_config>\n".to_string()
@@ -160,21 +160,46 @@ fn set_section_values(text: &str, section: &str, values: &[(&str, String)]) -> S
         let at = text.rfind("</labwc_config>").unwrap_or(text.len());
         text.insert_str(at, &format!("  {open_s}\n  </{section}>\n"));
     }
+    set_values(&mut text, |t| section_span(t, section), values, "    ");
+    text
+}
+
+/// Sets `<tag>value</tag>` children inside the element whose inner range `span` finds,
+/// replacing existing values and adding missing ones at its start.
+pub(crate) fn set_values(
+    text: &mut String,
+    span: impl Fn(&str) -> Option<(usize, usize)>,
+    values: &[(&str, String)],
+    indent: &str,
+) {
     for (tag, value) in values {
-        let (inner, end) = section_span(&text, section).expect("section element exists");
+        let Some((inner, end)) = span(text) else { return };
         let open = format!("<{tag}>");
         let close = format!("</{tag}>");
-        let section = &text[inner..end];
-        if let Some(s) = section.find(&open) {
+        if let Some(s) = outside_comments(&text[inner..end], &open) {
             let vs = inner + s + open.len();
             if let Some(e) = text[vs..end].find(&close) {
                 text.replace_range(vs..vs + e, value);
                 continue;
             }
         }
-        text.insert_str(inner, &format!("\n    {open}{value}{close}"));
+        text.insert_str(inner, &format!("\n{indent}{open}{value}{close}"));
     }
-    text
+}
+
+/// Position of `needle` in `text` that is not inside an XML comment.
+pub(crate) fn outside_comments(text: &str, needle: &str) -> Option<usize> {
+    let mut pos = 0;
+    while let Some(i) = text[pos..].find(needle) {
+        let at = pos + i;
+        let before = &text[..at];
+        if before.rfind("<!--").is_some_and(|c| before[c..].find("-->").is_none()) {
+            pos = at + 1;
+            continue;
+        }
+        return Some(at);
+    }
+    None
 }
 
 #[cfg(test)]

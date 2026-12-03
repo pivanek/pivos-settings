@@ -8,6 +8,7 @@ mod diagnostics;
 mod displays;
 mod keyboard;
 mod language;
+mod mouse;
 mod network;
 mod packages;
 mod sound;
@@ -62,6 +63,7 @@ pub fn all() -> Vec<Page> {
         appearance::PAGE,
         sound::PAGE,
         keyboard::PAGE,
+        mouse::PAGE,
         language::PAGE,
         apps::PAGE,
         packages::PAGE,

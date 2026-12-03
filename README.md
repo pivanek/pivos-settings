@@ -15,6 +15,7 @@ start, about 57 MB in tools that also count shared libraries (RSS).
 | Appearance   | Dark, light and your own palettes for the whole desktop, import / export |
 | Sound        | Output, input, per-application volume                                    |
 | Keyboard     | Layouts, repeat, NumLock                                                 |
+| Mouse & Touchpad | Speed, acceleration (off for games), scrolling, tap to click, left-handed |
 | Language     | Display language, formats, installing more languages                     |
 | Default Apps | Browser, terminal, code editor, file manager, mail, media, PDF           |
 | Packages     | Update this app; remove applications, unused dependencies, package cache |
@@ -54,6 +55,7 @@ pivos-settings theme export NAME FILE | import FILE
 pivos-settings theme ensure                   write the theme files once (at login)
 pivos-settings defaults list | set KIND APP   default apps, e.g. set terminal foot.desktop
 pivos-settings packages                       packages, unused dependencies, cache size
+pivos-settings mouse                          mouse and touchpad settings
 ```
 
 Updates: Packages > Check for updates asks GitHub for the newest release (only when you click

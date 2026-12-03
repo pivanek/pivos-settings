@@ -25,6 +25,7 @@ mod locale;
 mod net;
 mod packages;
 mod pages;
+mod pointer;
 mod search;
 mod sysinfo;
 mod theme;
@@ -35,7 +36,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | mouse]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -124,6 +125,10 @@ fn main() -> ExitCode {
             }
             Err(e) => fail(&e),
         },
+        ["mouse"] => {
+            print!("{}", pointer::as_text());
+            ExitCode::SUCCESS
+        }
         ["defaults", "list"] => {
             print!("{}", defapps::as_text());
             ExitCode::SUCCESS

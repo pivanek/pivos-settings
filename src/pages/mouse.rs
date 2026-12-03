@@ -1,0 +1,184 @@
+//! Mouse & Touchpad page: speed, acceleration, scrolling, buttons, tapping. Written to
+//! labwc's <libinput> in rc.xml; Apply reloads labwc, so it works at once (like Keyboard,
+//! because a swapped button applied on the spot would be hard to click back).
+
+use gtk::prelude::*;
+use std::rc::Rc;
+
+use super::Page;
+use crate::pointer::{self, Settings};
+use crate::ui;
+
+pub const PAGE: Page = Page {
+    id: "mouse",
+    title: "Mouse & Touchpad",
+    section: super::Section::Input,
+    icon: "input-mouse-symbolic",
+    keywords: &[
+        "Mouse", "Touchpad", "Trackpad", "Pointer", "Speed", "Sensitivity", "Acceleration",
+        "Games", "Natural scrolling", "Scroll speed", "Left-handed", "Buttons", "Tap to click",
+        "Disable while typing", "libinput",
+        "Myš", "Touchpad", "Rychlost", "Citlivost", "Akcelerace", "Zrychlení", "Hry",
+        "Přirozené posouvání", "Posouvání", "Rolování", "Levák", "Tlačítka", "Klepnutí",
+    ],
+    build,
+};
+
+/// Controls of one device kind.
+struct Device {
+    category: &'static str,
+    speed: gtk::Scale,
+    accel: gtk::Switch,
+    natural: gtk::Switch,
+    left: gtk::Switch,
+    scroll: gtk::Scale,
+    tap: gtk::Switch,
+    dwt: gtk::Switch,
+}
+
+fn scale(min: f64, max: f64, step: f64, marks: &[(f64, &str)]) -> gtk::Scale {
+    let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, step);
+    s.set_width_request(280);
+    s.set_draw_value(false);
+    for (at, text) in marks {
+        s.add_mark(*at, gtk::PositionType::Bottom, Some(text));
+    }
+    s
+}
+
+impl Device {
+    fn new(category: &'static str) -> Self {
+        Device {
+            category,
+            speed: scale(-1.0, 1.0, 0.05, &[(-1.0, "Slow"), (0.0, ""), (1.0, "Fast")]),
+            accel: gtk::Switch::new(),
+            natural: gtk::Switch::new(),
+            left: gtk::Switch::new(),
+            scroll: scale(0.25, 3.0, 0.05, &[(0.25, "Slow"), (1.0, ""), (3.0, "Fast")]),
+            tap: gtk::Switch::new(),
+            dwt: gtk::Switch::new(),
+        }
+    }
+
+    fn group(&self, title: &str, touchpad: bool) -> gtk::Box {
+        let (g, inner) = ui::group(title);
+        inner.append(&ui::row("Pointer speed", &self.speed));
+        inner.append(&ui::row("Acceleration (off: the same movement always goes as far, better for games)", &self.accel));
+        inner.append(&ui::row("Scroll speed", &self.scroll));
+        inner.append(&ui::row("Natural scrolling (content follows the fingers)", &self.natural));
+        if touchpad {
+            inner.append(&ui::row("Tap to click", &self.tap));
+            inner.append(&ui::row("Off while typing", &self.dwt));
+        }
+        inner.append(&ui::row("Left-handed (primary button on the right)", &self.left));
+        g
+    }
+
+    fn show(&self, s: &Settings) {
+        self.speed.set_value(s.speed);
+        self.accel.set_active(s.accel);
+        self.natural.set_active(s.natural_scroll);
+        self.left.set_active(s.left_handed);
+        self.scroll.set_value(s.scroll_factor);
+        self.tap.set_active(s.tap);
+        self.dwt.set_active(s.disable_while_typing);
+    }
+
+    fn read(&self) -> Settings {
+        // whole steps: no 0.30000000000000004 in rc.xml
+        let round = |v: f64| (v * 100.0).round() / 100.0;
+        Settings {
+            speed: round(self.speed.value()),
+            accel: self.accel.is_active(),
+            natural_scroll: self.natural.is_active(),
+            left_handed: self.left.is_active(),
+            scroll_factor: round(self.scroll.value()),
+            tap: self.tap.is_active(),
+            disable_while_typing: self.dwt.is_active(),
+        }
+    }
+}
+
+struct Ui {
+    devices: Vec<Device>,
+    status: gtk::Label,
+}
+
+fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
+    let (scroll, page) = ui::page(
+        "Mouse & Touchpad",
+        "How the pointer moves and scrolls. Apply takes effect at once.",
+    );
+    let touchpad = pointer::has_touchpad();
+    let mut devices = vec![Device::new(pointer::MOUSE)];
+    page.append(&devices[0].group("Mouse", false));
+    if touchpad {
+        let d = Device::new(pointer::TOUCHPAD);
+        page.append(&d.group("Touchpad", true));
+        devices.push(d);
+    }
+    let note = gtk::Label::builder()
+        .label(if touchpad {
+            "Saved in ~/.config/labwc/rc.xml (<libinput>)."
+        } else {
+            "No touchpad found. Saved in ~/.config/labwc/rc.xml (<libinput>)."
+        })
+        .xalign(0.0)
+        .wrap(true)
+        .build();
+    note.add_css_class("dim-label");
+    note.add_css_class("caption");
+    page.append(&note);
+
+    let ui = Rc::new(Ui { devices, status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build() });
+    let footer = ui::footer();
+    let reload = gtk::Button::with_mnemonic("_Reload");
+    let defaults = gtk::Button::with_mnemonic("_Defaults");
+    let apply = gtk::Button::with_mnemonic("_Apply");
+    apply.add_css_class("suggested-action");
+    footer.append(&reload);
+    footer.append(&defaults);
+    footer.append(&apply);
+    footer.append(&ui.status);
+
+    load(&ui);
+    {
+        let ui = ui.clone();
+        reload.connect_clicked(move |_| {
+            load(&ui);
+            ui::set_status(&ui.status, "", false);
+        });
+    }
+    {
+        let ui = ui.clone();
+        defaults.connect_clicked(move |_| {
+            for d in &ui.devices {
+                d.show(&Settings::default());
+            }
+            ui::set_status(&ui.status, "Defaults shown, Apply saves them", false);
+        });
+    }
+    {
+        let ui = ui.clone();
+        apply.connect_clicked(move |_| save(&ui));
+    }
+    ui::with_footer(&scroll, &footer)
+}
+
+fn load(ui: &Ui) {
+    for d in &ui.devices {
+        d.show(&pointer::load(d.category));
+    }
+}
+
+fn save(ui: &Ui) {
+    let all: Vec<(&str, Settings)> = ui.devices.iter().map(|d| (d.category, d.read())).collect();
+    let refs: Vec<(&str, &Settings)> = all.iter().map(|(c, s)| (*c, s)).collect();
+    match pointer::save(&refs) {
+        Ok(()) => {
+            ui::set_status(&ui.status, "", false);
+            ui::log(ui::Event::Ok, "Mouse & Touchpad applied");
+        }
+        Err(e) => ui::set_status(&ui.status, &e, true),
+    }
+}
