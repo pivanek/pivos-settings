@@ -1,8 +1,7 @@
 # On a version tag (v0.1.0, matching Cargo.toml): build the package in Arch Linux and
-# publish it twice: as an asset of that release, and in the release named "repo", which is
-# the pacman repository [pivos] that PivOS uses:
-#   [pivos]
-#   Server = https://github.com/pivanek/pivos-settings/releases/download/repo
+# publish it as an asset of that release. The pacman repository [pivos] is made from these
+# releases by PivOS (repo/sources.txt and the workflow pivos-repo.yml there):
+#   Server = https://github.com/pivanek/PivOS/releases/download/repo
 name: Release
 
 on:
@@ -28,7 +27,7 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
 
-      - name: Build the package and the repository database
+      - name: Build the package
         # makepkg refuses to run as root; runtime-only dependencies are not needed to build
         run: |
           useradd -m builder
@@ -44,7 +43,3 @@ jobs:
           R="--repo $GITHUB_REPOSITORY"
           gh release create "$GITHUB_REF_NAME" $R --title "$GITHUB_REF_NAME" \
             --notes "pivos-settings $GITHUB_REF_NAME" ./*.pkg.tar.zst
-          gh release view repo $R >/dev/null 2>&1 || gh release create repo $R --latest=false \
-            --title "pacman repository [pivos]" \
-            --notes "Server = https://github.com/$GITHUB_REPOSITORY/releases/download/repo"
-          gh release upload repo $R --clobber pivos.db pivos.files pivos.db.tar.gz pivos.files.tar.gz ./*.pkg.tar.zst
