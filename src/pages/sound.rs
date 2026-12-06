@@ -49,7 +49,7 @@ struct Ui {
 }
 
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page("Sound", "Where sound plays and how loud.");
+    let (scroll, page, _) = ui::page("Sound", "Where sound plays and how loud.");
     let ui = Rc::new(Ui {
         last: RefCell::new(None),
         updating: Cell::new(false),
@@ -58,7 +58,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         input: gtk::Box::new(gtk::Orientation::Vertical, 8),
         apps: gtk::Box::new(gtk::Orientation::Vertical, 8),
         cards: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build(),
+        status: ui::status_label(),
     });
     for (title, content) in [
         ("Output", &ui.output),
@@ -137,29 +137,17 @@ fn show(ui: &Rc<Ui>, a: Audio) {
     *ui.last.borrow_mut() = Some(a);
 }
 
-fn clear(b: &gtk::Box) {
-    while let Some(c) = b.first_child() {
-        b.remove(&c);
-    }
-}
-
-fn dim(text: &str) -> gtk::Label {
-    let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
-    l.add_css_class("dim-label");
-    l
-}
-
 fn rebuild(ui: &Rc<Ui>, a: &Audio) {
     ui.updating.set(true);
     ui.volumes.borrow_mut().clear();
     for b in [&ui.output, &ui.input, &ui.apps, &ui.cards] {
-        clear(b);
+        ui::clear(b);
     }
     device_section(ui, &ui.output, "sink", &a.sinks, &a.default_sink, "No output device.");
     device_section(ui, &ui.input, "source", &a.sources, &a.default_source, "No microphone.");
 
     if a.streams.is_empty() {
-        ui.apps.append(&dim("No application is playing sound."));
+        ui.apps.append(&ui::dim("No application is playing sound."));
     }
     for s in &a.streams {
         let title = if s.media.is_empty() || s.media == s.app {
@@ -205,12 +193,12 @@ fn rebuild(ui: &Rc<Ui>, a: &Audio) {
         ui.cards.append(&ui::row(&c.description, &dd));
     }
     if any_card {
-        ui.cards.append(&dim(
+        ui.cards.append(&ui::dim(
             "The profile decides which outputs a sound card offers, e.g. HDMI or analog. \
              No sound over HDMI? Pick an HDMI profile here.",
         ));
     } else {
-        ui.cards.append(&dim("No sound card with more than one profile."));
+        ui.cards.append(&ui::dim("No sound card with more than one profile."));
     }
     ui.updating.set(false);
 }
@@ -218,7 +206,7 @@ fn rebuild(ui: &Rc<Ui>, a: &Audio) {
 /// Device dropdown (the default one), port dropdown and volume for sinks or sources.
 fn device_section(ui: &Rc<Ui>, b: &gtk::Box, kind: &'static str, devs: &[Device], default: &str, none: &str) {
     if devs.is_empty() {
-        b.append(&dim(none));
+        b.append(&ui::dim(none));
         return;
     }
     let names: Vec<&str> = devs.iter().map(|d| d.description.as_str()).collect();

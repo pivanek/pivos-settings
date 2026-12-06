@@ -38,7 +38,7 @@ struct Ui {
 }
 
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page("Network", "Wired, WiFi and VPN connections.");
+    let (scroll, page, _) = ui::page("Network", "Wired, WiFi and VPN connections.");
     let ui = Rc::new(Ui {
         win: win.clone(),
         last: RefCell::new(None),
@@ -49,7 +49,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         wifi_switch: gtk::Switch::new(),
         networks: gtk::Box::new(gtk::Orientation::Vertical, 4),
         vpns: gtk::Box::new(gtk::Orientation::Vertical, 6),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build(),
+        status: ui::status_label(),
     });
     page.append(&ui.status);
 
@@ -153,27 +153,15 @@ fn action(ui: &Rc<Ui>, doing: &str, f: impl FnOnce() -> Result<(), String> + Sen
     });
 }
 
-fn clear(b: &gtk::Box) {
-    while let Some(c) = b.first_child() {
-        b.remove(&c);
-    }
-}
-
-fn dim(text: &str) -> gtk::Label {
-    let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
-    l.add_css_class("dim-label");
-    l
-}
-
 fn show(ui: &Rc<Ui>, n: Net) {
     if ui.last.borrow().as_ref() == Some(&n) {
         return;
     }
     ui.updating.set(true);
 
-    clear(&ui.devices);
+    ui::clear(&ui.devices);
     if n.devices.is_empty() {
-        ui.devices.append(&dim("No network device found."));
+        ui.devices.append(&ui::dim("No network device found."));
     }
     for d in &n.devices {
         let kind = match d.kind.as_str() {
@@ -219,17 +207,17 @@ fn show(ui: &Rc<Ui>, n: Net) {
     let has_wifi = n.wifi_device().is_some();
     ui.wifi_group.set_visible(has_wifi);
     ui.wifi_switch.set_active(n.wifi_enabled);
-    clear(&ui.networks);
+    ui::clear(&ui.networks);
     if has_wifi && !n.wifi_enabled {
-        ui.networks.append(&dim("WiFi is off."));
+        ui.networks.append(&ui::dim("WiFi is off."));
     } else if has_wifi && n.networks.is_empty() {
-        ui.networks.append(&dim("No networks found yet."));
+        ui.networks.append(&ui::dim("No networks found yet."));
     }
     for w in &n.networks {
         ui.networks.append(&network_row(ui, &n, w));
     }
 
-    clear(&ui.vpns);
+    ui::clear(&ui.vpns);
     let mut any = false;
     for c in n.vpns() {
         any = true;
@@ -261,7 +249,7 @@ fn show(ui: &Rc<Ui>, n: Net) {
         ui.vpns.append(&row);
     }
     if !any {
-        ui.vpns.append(&dim("No VPN yet. Import the configuration file from your VPN provider."));
+        ui.vpns.append(&ui::dim("No VPN yet. Import the configuration file from your VPN provider."));
     }
 
     ui.updating.set(false);

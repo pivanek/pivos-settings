@@ -106,7 +106,7 @@ struct Ui {
 }
 
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "Mouse & Touchpad",
         "How the pointer moves and scrolls. Apply takes effect at once.",
     );
@@ -118,20 +118,14 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         page.append(&d.group("Touchpad", true));
         devices.push(d);
     }
-    let note = gtk::Label::builder()
-        .label(if touchpad {
+    let note = ui::note(if touchpad {
             "Saved in ~/.config/labwc/rc.xml (<libinput>)."
         } else {
             "No touchpad found. Saved in ~/.config/labwc/rc.xml (<libinput>)."
-        })
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    note.add_css_class("dim-label");
-    note.add_css_class("caption");
+        });
     page.append(&note);
 
-    let ui = Rc::new(Ui { devices, status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build() });
+    let ui = Rc::new(Ui { devices, status: ui::status_label() });
     let footer = ui::footer();
     let reload = gtk::Button::with_mnemonic("_Reload");
     let defaults = gtk::Button::with_mnemonic("_Defaults");

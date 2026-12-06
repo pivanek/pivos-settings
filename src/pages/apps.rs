@@ -26,23 +26,15 @@ pub const PAGE: Page = Page {
 };
 
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page("Default Apps", "Which app opens links, folders and files of each kind.");
+    let (scroll, page, _) = ui::page("Default Apps", "Which app opens links, folders and files of each kind.");
     let (g, inner) = ui::group("Open with");
     page.append(&g);
-    let note = gtk::Label::builder()
-        .label("Saved in ~/.config/mimeapps.list; the terminal in ~/.config/xdg-terminals.list.")
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    note.add_css_class("dim-label");
-    note.add_css_class("caption");
+    let note = ui::note("Saved in ~/.config/mimeapps.list; the terminal in ~/.config/xdg-terminals.list.");
     page.append(&note);
 
     // rebuilt each time the page is shown, so newly installed apps appear
     scroll.connect_map(move |_| {
-        while let Some(c) = inner.first_child() {
-            inner.remove(&c);
-        }
+        ui::clear(&inner);
         for (i, k) in defapps::KINDS.iter().enumerate() {
             if i > 0 {
                 inner.append(&gtk::Separator::new(gtk::Orientation::Horizontal));

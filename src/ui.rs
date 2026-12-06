@@ -553,19 +553,33 @@ pub enum ButtonKind {
 
 /// A button with `title` that runs `on_click` when clicked.
 pub fn button(title: &str, btn_kind: ButtonKind, on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
-    let b = gtk::Button::with_label(title);
+    let b = styled_button(title, btn_kind);
     b.connect_clicked(on_click);
     b.set_valign(gtk::Align::Center);
-    match btn_kind {
+    b
+}
+
+/// A button with `title` in the colour of its kind, not connected yet.
+fn styled_button(title: &str, kind: ButtonKind) -> gtk::Button {
+    let b = gtk::Button::with_label(title);
+    match kind {
         ButtonKind::Normal => {}
-        ButtonKind::Suggested => {
-            b.add_css_class("suggested-action");
-        }
-        ButtonKind::Destructive => {
-            b.add_css_class("destructive-action");
-        }
+        ButtonKind::Suggested => b.add_css_class("suggested-action"),
+        ButtonKind::Destructive => b.add_css_class("destructive-action"),
     }
     b
+}
+
+/// A group that explains a problem and offers the one action that fixes it: `text`,
+/// then the button under it. Returns the group (shown only while the problem is there)
+/// and the button (to connect).
+pub fn notice(title: &str, text: &str, action: &str, kind: ButtonKind) -> (gtk::Box, gtk::Button) {
+    let (outer, inner) = group(title);
+    let button = styled_button(action, kind);
+    button.set_halign(gtk::Align::Start);
+    inner.append(&dim(text));
+    inner.append(&button);
+    (outer, button)
 }
 
 /// Runs `work` off the GUI thread, then `done` with its result on the GUI thread.
@@ -728,6 +742,37 @@ pub fn group(title: &str) -> (gtk::Box, gtk::Box) {
     (outer, inner)
 }
 
+/// Dimmed text, left-aligned and wrapped: explanations and states ("Not installed").
+pub fn dim(text: &str) -> gtk::Label {
+    let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
+    l.add_css_class("dim-label");
+    l
+}
+
+/// A small dimmed note under a group: where a setting is saved, what a choice means.
+pub fn note(text: &str) -> gtk::Label {
+    let l = dim(text);
+    l.add_css_class("caption");
+    l
+}
+
+/// An empty value label for the right side of a row (figures and names read as data).
+pub fn value() -> gtk::Label {
+    gtk::Label::builder().xalign(1.0).css_classes(["value"]).build()
+}
+
+/// The status line of a page, written by `set_status` (hidden while it is empty).
+pub fn status_label() -> gtk::Label {
+    gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).visible(false).build()
+}
+
+/// Removes everything in `b`, before it is filled again.
+pub fn clear(b: &gtk::Box) {
+    while let Some(c) = b.first_child() {
+        b.remove(&c);
+    }
+}
+
 /// One row: label on the left, control on the right.
 pub fn row(label: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -810,4 +855,84 @@ pub fn with_footer(scroll: &impl IsA<gtk::Widget>, footer: &gtk::Box) -> gtk::Wi
     outer.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     outer.append(footer);
     outer.upcast()
+}
+
+/// A dialog window over `win`; returns it and its content box (with the usual margins).
+/// The caller fills the box, then calls `present()`.
+pub fn dialog(win: &gtk::ApplicationWindow, title: &str, width: i32, height: i32) -> (gtk::Window, gtk::Box) {
+    let dialog = gtk::Window::builder()
+        .title(title)
+        .transient_for(win)
+        .modal(true)
+        .default_width(width)
+        .default_height(height)
+        .build();
+    let content = gtk::Box::builder()
+        .orientation(gtk::Orientation::Vertical)
+        .spacing(8)
+        .margin_top(12)
+        .margin_bottom(12)
+        .margin_start(12)
+        .margin_end(12)
+        .build();
+    dialog.set_child(Some(&content));
+    (dialog, content)
+}
+
+/// A dialog to pick one item from a list with a search field (installed apps, keyboard
+/// layouts). `rows` are the items in order. `matches(index, query)` says whether an item
+/// stays in the list; the query is folded like the settings search (`search::fold`:
+/// lower case, no diacritics). A click, or Enter for the first item shown, calls
+/// `pick(index)` and closes the dialog; Esc closes it.
+pub fn picker(
+    win: &gtk::ApplicationWindow,
+    title: &str,
+    placeholder: &str,
+    rows: Vec<gtk::ListBoxRow>,
+    matches: impl Fn(usize, &str) -> bool + 'static,
+    pick: impl Fn(usize) + 'static,
+) {
+    let (dialog, content) = dialog(win, title, 420, 520);
+    let search = gtk::SearchEntry::builder().placeholder_text(placeholder).build();
+    let list = gtk::ListBox::new();
+    for row in &rows {
+        list.append(row);
+    }
+    {
+        let search = search.clone();
+        list.set_filter_func(move |row| matches(row.index() as usize, &search::fold(&search.text())));
+    }
+    {
+        let list = list.clone();
+        search.connect_search_changed(move |_| list.invalidate_filter());
+    }
+
+    // picking closes the dialog; Rc: both the list and the search field call it
+    let pick = {
+        let dialog = dialog.clone();
+        std::rc::Rc::new(move |i: usize| {
+            pick(i);
+            dialog.close();
+        })
+    };
+    {
+        let pick = pick.clone();
+        list.connect_row_activated(move |_, row| pick(row.index() as usize));
+    }
+    // Enter in the search takes the first item still shown
+    search.connect_activate(move |_| {
+        if let Some(i) = rows.iter().position(|r| r.is_child_visible()) {
+            pick(i);
+        }
+    });
+    {
+        let dialog = dialog.clone();
+        search.connect_stop_search(move |_| dialog.close());
+    }
+
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
+    content.append(&search);
+    content.append(&scroll);
+    dialog.present();
+    search.grab_focus();
 }

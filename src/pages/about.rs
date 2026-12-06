@@ -37,9 +37,7 @@ fn load(refresh: &gtk::Button, groups: &gtk::Box, text: &Rc<RefCell<String>>) {
     glib::spawn_future_local(async move {
         let info = task.await.unwrap_or_default();
         *text.borrow_mut() = sysinfo::as_text(&info);
-        while let Some(child) = groups.first_child() {
-            groups.remove(&child);
-        }
+        ui::clear(&groups);
         for (title, rows) in &info {
             let (outer, inner) = ui::group(title);
             inner.append(&ui::table(rows));

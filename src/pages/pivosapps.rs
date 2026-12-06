@@ -47,65 +47,56 @@ struct Ui {
     optional_installed: Cell<Option<bool>>,
 }
 
-fn dim(text: &str) -> gtk::Label {
-    let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
-    l.add_css_class("dim-label");
-    l
-}
-
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "PivOS Apps",
         "Apps made for PivOS. Each action opens a terminal, where pacman lists what it will \
          do and asks before doing it.",
     );
+    // systems installed without the PivOS ISO: pacman does not know the repository
+    let (setup_notice, setup) = ui::notice(
+        "Repository not set up",
+        "Pacman does not know the PivOS repository, so these apps do not get updates with \
+         the rest of the system. Setting it up adds [pivos] to /etc/pacman.conf. Without it \
+         the apps can still be installed here, from downloaded files.",
+        "Set up the repository…",
+        ui::ButtonKind::Normal,
+    );
+    setup_notice.set_visible(false);
+    page.append(&setup_notice);
+
+    // systems from before the move: pacman.conf has the old address, which has only Settings
+    let (moved_notice, move_btn) = ui::notice(
+        "Repository moved",
+        "The PivOS repository has a new address with more apps; /etc/pacman.conf still has \
+         the old one, which is no longer updated. Until it is changed, apps are installed \
+         here from downloaded files and do not get updates with the rest of the system.",
+        "Use the new address…",
+        ui::ButtonKind::Suggested,
+    );
+    moved_notice.set_visible(false);
+    page.append(&moved_notice);
+
     let ui = Rc::new(Ui {
         shown: RefCell::new(None),
         fetching: Cell::new(false),
-        summary: dim(""),
-        setup: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        moved: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        summary: ui::dim(""),
+        setup: setup_notice,
+        moved: moved_notice,
         update_all: gtk::Button::builder().label("Update all…").css_classes(["suggested-action"]).visible(false).build(),
         check: gtk::Button::with_mnemonic("_Check for updates"),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
         pending: Cell::new(false),
         optional: gtk::Box::new(gtk::Orientation::Vertical, 8),
         optional_installed: Cell::new(None),
     });
 
-    // systems installed without the PivOS ISO: pacman does not know the repository
-    let (g, inner) = ui::group("Repository not set up");
-    inner.append(&dim(
-        "Pacman does not know the PivOS repository, so these apps do not get updates with \
-         the rest of the system. Setting it up adds [pivos] to /etc/pacman.conf. Without it \
-         the apps can still be installed here, from downloaded files.",
-    ));
-    let setup = gtk::Button::builder().label("Set up the repository…").halign(gtk::Align::Start).build();
-    inner.append(&setup);
-    ui.setup.append(&g);
-    ui.setup.set_visible(false);
-    page.append(&ui.setup);
-
-    // systems from before the move: pacman.conf has the old address, which has only Settings
-    let (g, inner) = ui::group("Repository moved");
-    inner.append(&dim(
-        "The PivOS repository has a new address with more apps; /etc/pacman.conf still has \
-         the old one, which is no longer updated. Until it is changed, apps are installed \
-         here from downloaded files and do not get updates with the rest of the system.",
-    ));
-    let move_btn = gtk::Button::builder().label("Use the new address…").halign(gtk::Align::Start).build();
-    move_btn.add_css_class("suggested-action");
-    inner.append(&move_btn);
-    ui.moved.append(&g);
-    ui.moved.set_visible(false);
-    page.append(&ui.moved);
-
     let (g, inner) = ui::group("Apps");
     inner.append(&ui.summary);
     inner.append(&ui.list);
     page.append(&g);
-    let note = dim(
+    let note = ui::dim(
         "Installing or updating an app updates the whole system too: Arch does not support \
          updating only a part of it.",
     );
@@ -113,7 +104,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&note);
 
     let (g, inner) = ui::group("Optional components");
-    inner.append(&dim("Parts of the system PivOS leaves out to save memory and downloads. Each adds its page to Settings."));
+    inner.append(&ui::dim("Parts of the system PivOS leaves out to save memory and downloads. Each adds its page to Settings."));
     inner.append(&ui.optional);
     page.append(&g);
     fill_optional(&ui);
@@ -268,9 +259,7 @@ fn show(ui: &Rc<Ui>, s: State) {
     ui.summary.set_text(&text);
     ui.update_all.set_visible(updates > 0);
     ui.update_all.set_label(if updates == 1 { "Update…" } else { "Update all…" });
-    while let Some(c) = ui.list.first_child() {
-        ui.list.remove(&c);
-    }
+    ui::clear(&ui.list);
     for a in &s.apps {
         ui.list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         ui.list.append(&app_row(ui, a, &s));
@@ -282,7 +271,7 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
     texts.append(&gtk::Label::builder().label(&a.name).xalign(0.0).build());
-    let desc = dim(&a.description);
+    let desc = ui::dim(&a.description);
     desc.add_css_class("caption");
     texts.append(&desc);
     let version = match (&a.installed, &a.elsewhere) {
@@ -291,7 +280,7 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
         (Some(v), _) if a.has_update() => format!("Installed {v} · {} available", a.version),
         (Some(v), _) => format!("Installed {v}"),
     };
-    let v = dim(&version);
+    let v = ui::dim(&version);
     v.add_css_class("caption");
     texts.append(&v);
     b.append(&texts);
@@ -336,22 +325,20 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
 /// Optional components: installed or not, with the button that changes it. Returns
 /// whether that changed since the last call.
 fn fill_optional(ui: &Rc<Ui>) -> bool {
-    while let Some(c) = ui.optional.first_child() {
-        ui.optional.remove(&c);
-    }
+    ui::clear(&ui.optional);
     let installed = secrets::installed();
     let changed = ui.optional_installed.replace(Some(installed)).is_some_and(|before| before != installed);
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
     texts.append(&gtk::Label::builder().label("Passwords").xalign(0.0).build());
-    let desc = dim(
+    let desc = ui::dim(
         "A password store for apps (oo7, about 24 MB, 8 MB of RAM while logged in): browsers, \
          VS Code and git keep passwords and tokens in it, encrypted with your login password \
          and unlocked when you log in. Adds the Passwords page.",
     );
     desc.add_css_class("caption");
     texts.append(&desc);
-    let state = dim(if installed { "Installed" } else { "Not installed" });
+    let state = ui::dim(if installed { "Installed" } else { "Not installed" });
     state.add_css_class("caption");
     texts.append(&state);
     b.append(&texts);

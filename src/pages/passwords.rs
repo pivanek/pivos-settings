@@ -49,14 +49,8 @@ struct Ui {
     copies: Cell<u64>,
 }
 
-fn dim(text: &str) -> gtk::Label {
-    let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
-    l.add_css_class("dim-label");
-    l
-}
-
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "Passwords",
         "Passwords and tokens that apps such as browsers, VS Code and git keep in the system \
          password store. They are encrypted with your login password and unlocked when you log in.",
@@ -71,9 +65,9 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         change: gtk::Button::with_label("Change…"),
         filter: gtk::SearchEntry::builder().placeholder_text("Filter by name or app").build(),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        count: dim(""),
+        count: ui::dim(""),
         protection: gtk::Box::new(gtk::Orientation::Vertical, 6),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
         revealed: RefCell::new(None),
         copies: Cell::new(0),
     });
@@ -87,7 +81,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&state_row);
     inner.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     inner.append(&ui::row("Keyring password", &ui.change));
-    let note = dim(
+    let note = ui::dim(
         "The same as your login password, so the login can unlock it. Changing the login \
          password (passwd) changes this one too; change it here only when they no longer match.",
     );
@@ -191,15 +185,9 @@ fn action(ui: &Rc<Ui>, doing: &str, done: &'static str, f: impl FnOnce() -> Resu
     });
 }
 
-fn clear(b: &gtk::Box) {
-    while let Some(c) = b.first_child() {
-        b.remove(&c);
-    }
-}
-
 fn notice(ui: &Ui, title: &str, text: &str) {
     let (g, inner) = ui::group(title);
-    inner.append(&dim(text));
+    inner.append(&ui::dim(text));
     ui.notices.append(&g);
 }
 
@@ -207,7 +195,7 @@ fn show(ui: &Rc<Ui>, s: State) {
     if ui.shown.borrow().as_ref() == Some(&s) {
         return;
     }
-    clear(&ui.notices);
+    ui::clear(&ui.notices);
     match &s.provider {
         Provider::None => notice(
             ui,
@@ -254,7 +242,7 @@ fn show(ui: &Rc<Ui>, s: State) {
     ui.change.set_sensitive(ready && !s.locked);
     ui.filter.set_sensitive(ready && !s.locked);
 
-    clear(&ui.protection);
+    ui::clear(&ui.protection);
     let line = |ok: bool, text: &str| {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         // the status dot of the activity column (an icon here rendered as a blank tile)
@@ -287,7 +275,7 @@ fn show(ui: &Rc<Ui>, s: State) {
 
 fn fill_list(ui: &Rc<Ui>, s: &State) {
     hide_revealed(ui);
-    clear(&ui.list);
+    ui::clear(&ui.list);
     if s.provider != Provider::Oo7 || s.collection.is_none() {
         ui.count.set_text("");
         return;
@@ -324,7 +312,7 @@ fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
             meta = if meta.is_empty() { format!("changed {d}") } else { format!("{meta} · changed {d}") };
         }
     }
-    let m = dim(&meta);
+    let m = ui::dim(&meta);
     m.add_css_class("caption");
     texts.append(&m);
     // the attributes the app stored it with (user name, server, ...): what tells items apart
@@ -335,7 +323,7 @@ fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
     if !attrs.is_empty() {
-        let a = dim(&attrs.join("  "));
+        let a = ui::dim(&attrs.join("  "));
         a.add_css_class("caption");
         a.add_css_class("mono");
         a.set_wrap_mode(gtk::pango::WrapMode::WordChar);
@@ -486,7 +474,7 @@ fn dialog_buttons(d: &gtk::Window, b: &gtk::Box, label: &str, destructive: bool)
 
 fn unlock_dialog(ui: &Rc<Ui>, collection: String) {
     let (d, b) = dialog(ui, "Unlock passwords");
-    b.append(&dim("Type the keyring password: your login password, unless it was changed here."));
+    b.append(&ui::dim("Type the keyring password: your login password, unless it was changed here."));
     let pw = password_entry("Password");
     b.append(&pw);
     let ok = dialog_buttons(&d, &b, "Unlock", false);
@@ -509,7 +497,7 @@ fn unlock_dialog(ui: &Rc<Ui>, collection: String) {
 
 fn change_dialog(ui: &Rc<Ui>, collection: String) {
     let (d, b) = dialog(ui, "Change the keyring password");
-    b.append(&dim(
+    b.append(&ui::dim(
         "If it differs from your login password, the login can no longer unlock the \
          passwords and you unlock them here after every login.",
     ));
@@ -559,7 +547,7 @@ fn confirm_delete(ui: &Rc<Ui>, item: &Item) {
     let app = item.app();
     let what = if app.is_empty() { item.label.clone() } else { format!("{} ({app})", item.label) };
     b.append(&gtk::Label::builder().label(format!("Delete {what}?")).xalign(0.0).wrap(true).build());
-    b.append(&dim("The app that stored it asks for the password again next time. This cannot be undone."));
+    b.append(&ui::dim("The app that stored it asks for the password again next time. This cannot be undone."));
     let ok = dialog_buttons(&d, &b, "Delete", true);
     {
         let (ui, d, path) = (ui.clone(), d.clone(), item.path.clone());

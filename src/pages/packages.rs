@@ -52,18 +52,8 @@ struct Ui {
     status: gtk::Label,
 }
 
-fn dim(text: &str) -> gtk::Label {
-    let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).build();
-    l.add_css_class("dim-label");
-    l
-}
-
-fn value() -> gtk::Label {
-    gtk::Label::builder().xalign(1.0).css_classes(["value"]).build()
-}
-
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "Packages",
         "Remove applications and free disk space. Each action opens a terminal, where pacman \
          lists what it will do and asks before doing it.",
@@ -74,20 +64,20 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         filter: gtk::SearchEntry::builder().placeholder_text("Filter by name").hexpand(true).build(),
         kind: gtk::DropDown::from_strings(&["Applications", "All installed packages"]),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        count: value(),
-        version: value(),
-        update_note: dim(""),
+        count: ui::value(),
+        version: ui::value(),
+        update_note: ui::dim(""),
         check: gtk::Button::with_label("Check for updates"),
         update: gtk::Button::builder().css_classes(["suggested-action"]).visible(false).build(),
         source: RefCell::new(Source::Unknown),
         script: RefCell::new(None),
         updating: Cell::new(false),
-        unused: value(),
+        unused: ui::value(),
         remove_unused: gtk::Button::with_label("Remove unused…"),
-        cache: value(),
+        cache: ui::value(),
         clean: gtk::Button::with_label("Delete old packages…"),
         empty: gtk::Button::builder().label("Delete everything…").css_classes(["destructive-action"]).margin_start(24).build(),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
     });
 
     let (g, inner) = ui::group("PivOS Settings");
@@ -103,7 +93,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
 
     let (g, inner) = ui::group("Unused dependencies");
     inner.append(&ui::row("Installed for something that is gone", &ui.unused));
-    let names = dim("");
+    let names = ui::dim("");
     names.set_selectable(true);
     inner.append(&names);
     ui.remove_unused.set_halign(gtk::Align::Start);
@@ -112,7 +102,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
 
     let (g, inner) = ui::group("Package cache");
     inner.append(&ui::row("Downloaded packages kept on the disk", &ui.cache));
-    inner.append(&dim(
+    inner.append(&ui::dim(
         "Old packages are versions that are not installed. Deleting everything also removes \
          the installed versions, so reinstalling one downloads it again.",
     ));
@@ -326,9 +316,7 @@ fn show_summary(ui: &Ui, names: &gtk::Label, s: &State) {
 }
 
 fn show_list(ui: &Rc<Ui>) {
-    while let Some(c) = ui.list.first_child() {
-        ui.list.remove(&c);
-    }
+    ui::clear(&ui.list);
     let shown = ui.shown.borrow();
     let Some(s) = shown.as_ref() else { return };
     let apps_only = ui.kind.selected() == 0;
@@ -350,12 +338,12 @@ fn package_row(ui: &Rc<Ui>, p: &Package) -> gtk::Box {
     let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
     texts.append(&gtk::Label::builder().label(&p.name).xalign(0.0).build());
     let blocked = packages::blocked(p);
-    let desc = dim(&p.description);
+    let desc = ui::dim(&p.description);
     desc.set_wrap(false);
     desc.set_ellipsize(gtk::pango::EllipsizeMode::End);
     desc.add_css_class("caption");
     texts.append(&desc);
-    let size = value();
+    let size = ui::value();
     size.set_text(&packages::size_text(p.bytes));
     b.append(&texts);
     b.append(&size);
@@ -365,7 +353,7 @@ fn package_row(ui: &Rc<Ui>, p: &Package) -> gtk::Box {
     match blocked {
         // the reason is written out: a tooltip does not show on a disabled button
         Some(why) => {
-            let l = dim(&why);
+            let l = ui::dim(&why);
             l.set_wrap(false);
             l.set_ellipsize(gtk::pango::EllipsizeMode::End);
             l.set_tooltip_text(Some(&why));

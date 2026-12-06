@@ -45,23 +45,19 @@ struct Ui {
     pending: RefCell<Option<State>>,
 }
 
-fn value() -> gtk::Label {
-    gtk::Label::builder().xalign(1.0).css_classes(["value"]).build()
-}
-
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page("Date & Time", "The clock, the time zone and where the time comes from.");
+    let (scroll, page, _) = ui::page("Date & Time", "The clock, the time zone and where the time comes from.");
     let zone = gtk::Button::builder().label("…").width_request(260).build();
     let ui = Rc::new(Ui {
         state: RefCell::new(State::default()),
         zones: RefCell::new(Vec::new()),
-        now: value(),
-        synced: value(),
+        now: ui::value(),
+        synced: ui::value(),
         zone,
         chosen: RefCell::new(String::new()),
         ntp: gtk::Switch::new(),
         local_rtc: gtk::Switch::new(),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
         pending: RefCell::new(None),
     });
 
@@ -74,15 +70,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&ui::row("Time zone", &ui.zone));
     inner.append(&ui::row("Set the time automatically (NTP)", &ui.ntp));
     inner.append(&ui::row("Hardware clock in local time", &ui.local_rtc));
-    let hint = gtk::Label::builder()
-        .label(
+    let hint = ui::dim(
             "Only for Windows on the same computer: it keeps the hardware clock in local time, \
              Linux in UTC, so one of them shows the wrong time after a restart.",
-        )
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    hint.add_css_class("dim-label");
+        );
     inner.append(&hint);
     page.append(&g);
 

@@ -136,7 +136,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         vrr: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         primary: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         problems,
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
         apply: gtk::Button::with_label("Apply"),
     });
 

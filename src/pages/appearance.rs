@@ -36,7 +36,7 @@ struct Ui {
 }
 
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "Appearance",
         "One palette colours the whole PivOS desktop: windows, panel, launcher, terminal, \
          background and this app. Other applications follow light or dark and the nearest accent.",
@@ -56,7 +56,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
             .build(),
         edit: gtk::Button::with_label("Edit…"),
         delete: gtk::Button::with_label("Delete"),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).visible(false).build(),
+        status: ui::status_label(),
         hint: gtk::Label::builder().xalign(0.0).wrap(true).build(),
     });
     ui.hint.add_css_class("warning-text");
@@ -187,9 +187,7 @@ fn load(ui: &Rc<Ui>) {
     }
     *ui.palettes.borrow_mut() = all;
 
-    while let Some(c) = ui.cards.first_child() {
-        ui.cards.remove(&c);
-    }
+    ui.cards.remove_all();
     let selected = ui.selected.borrow().clone();
     let applied = ui.applied.borrow().clone();
     for (p, _) in ui.palettes.borrow().iter() {
@@ -328,9 +326,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
         let preview_box = preview_box.clone();
         let warnings = warnings.clone();
         move || {
-            while let Some(c) = preview_box.first_child() {
-                preview_box.remove(&c);
-            }
+            ui::clear(&preview_box);
             let p = state.borrow().clone();
             preview_box.append(&preview(&p, 110));
             let w = Tokens::from(&p).warnings();

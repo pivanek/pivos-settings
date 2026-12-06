@@ -35,7 +35,7 @@ struct Ui {
 }
 
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "Language",
         "Language of applications and how dates, numbers and currency look. \
          Takes effect after you log out and back in.",
@@ -48,7 +48,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         preview: gtk::Label::builder().xalign(0.0).wrap(true).selectable(true).build(),
         more: gtk::DropDown::builder().enable_search(true).build(),
         install: gtk::Button::with_label("Install…"),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
         logout: gtk::Button::builder().label("Log out now").visible(false).margin_start(24).css_classes(["destructive-action"]).build(),
     });
     ui.preview.add_css_class("dim-label");
@@ -66,12 +66,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&g);
 
     let (g, inner) = ui::group("More languages");
-    let hint = gtk::Label::builder()
-        .label("Installing a language asks for your password in a terminal. Press Reload when it is done.")
-        .xalign(0.0)
-        .wrap(true)
-        .build();
-    hint.add_css_class("dim-label");
+    let hint = ui::dim("Installing a language asks for your password in a terminal. Press Reload when it is done.");
     let more_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     ui.more.set_hexpand(true);
     more_row.append(&ui.more);

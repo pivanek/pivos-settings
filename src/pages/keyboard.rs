@@ -56,7 +56,7 @@ fn dropdown(items: &[(&str, &str)]) -> gtk::DropDown {
 }
 
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let (scroll, page) = ui::page(
+    let (scroll, page, _) = ui::page(
         "Keyboard",
         "Layouts and keys. Apply takes effect at once in all applications.",
     );
@@ -72,15 +72,11 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         delay: gtk::SpinButton::with_range(150.0, 1000.0, 10.0),
         rate: gtk::SpinButton::with_range(1.0, 60.0, 1.0),
         numlock: gtk::Switch::new(),
-        status: gtk::Label::builder().xalign(0.0).wrap(true).hexpand(true).build(),
+        status: ui::status_label(),
     });
 
     let (g, inner) = ui::group("Layouts");
-    let hint = gtk::Label::builder()
-        .label("The first layout is used after login.")
-        .xalign(0.0)
-        .build();
-    hint.add_css_class("dim-label");
+    let hint = ui::dim("The first layout is used after login.");
     inner.append(&ui.list);
     ui.add.set_halign(gtk::Align::Start);
     inner.append(&ui.add);
@@ -173,9 +169,7 @@ fn load(ui: &Rc<Ui>) {
 }
 
 fn fill_list(ui: &Rc<Ui>) {
-    while let Some(c) = ui.list.first_child() {
-        ui.list.remove(&c);
-    }
+    ui.list.remove_all();
     let layouts = ui.layouts.borrow().clone();
     let n = layouts.len();
     for (i, (l, v)) in layouts.iter().enumerate() {
