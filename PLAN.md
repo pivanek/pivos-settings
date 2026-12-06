@@ -11,6 +11,15 @@ Polished so far (December 2026): Tab leaves the sidebar instead of switching pag
 focus stays put after "Check for updates", tools/measure-ram.sh. Known: GTK warns
 "Trying to measure …" for sidebar rows while searching (harmless, cause not found).
 
+To fix in **pivos-displayd**:
+
+- It ends with "Broken pipe" and exit code 1 at every logout: the compositor going away is
+  the normal end, it should exit quietly with 0.
+- Applying the layout after a monitor comes back is not tested yet on a real monitor
+  (a headless labwc cannot plug one in).
+- Release pivos-settings 0.1.3 (with pivos-displayd) before PivOS lists `pivos-displayd`
+  in `packages/pivos.txt`, otherwise installing from the published [pivos] fails.
+
 ## New settings
 
 Done: Mouse & Touchpad, Date & Time, Startup Apps, PivOS Apps (December 2026).
@@ -27,6 +36,10 @@ Desktop:
 - **Keyboard shortcuts**: show and edit the labwc ones.
 - **Night light**: warmer colours in the evening. Needs a small program.
 - **Wallpaper, font and cursor**: in Appearance.
+- **Optional PivOS apps** on PivOS Apps > Optional components, like Passwords: install
+  pivos-overview (window overview) and pivos-shot (screenshots) there instead of with
+  the system, each with a setting for its key binding (labwc rc.xml). Later each of
+  these extensions gets a few small settings of its own where needed.
 - **Window overview** (pivos-overview, its own repository): draw with the CPU (default:
   no animation, about 30 MB while open) or the GPU (animated, about 140 MB on NVIDIA while
   open), and its key binding. Until then the overview reads `PIVOS_OVERVIEW_GPU=1`; the
