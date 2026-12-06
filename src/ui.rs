@@ -522,15 +522,49 @@ pub fn reload_theme() {
     CSS.with(|p| p.load_from_string(&css));
 }
 
-/// Page header used by all pages.
+/// Page header used by all pages: title and subtitle on the left. The page's tools
+/// (Refresh, Copy) can be appended to the returned box; they end up on the right.
 pub fn page_header(title: &str, subtitle: &str) -> gtk::Box {
-    let b = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let t = gtk::Label::builder().label(title).xalign(0.0).build();
-    t.add_css_class("page-title");
-    let s = gtk::Label::builder().label(subtitle).xalign(0.0).wrap(true).build();
-    s.add_css_class("dim-label");
-    b.append(&t);
-    b.append(&s);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let title_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    let main_title = gtk::Label::builder().label(title).xalign(0.0).build();
+    main_title.add_css_class("page-title");
+
+    let subtitle = gtk::Label::builder().label(subtitle).xalign(0.0).wrap(true).build();
+    subtitle.add_css_class("dim-label");
+
+    title_box.append(&main_title);
+    title_box.append(&subtitle);
+    title_box.set_hexpand(true);
+
+    header.append(&title_box);
+    header
+}
+
+/// How a button looks, by what it does.
+pub enum ButtonKind {
+    /// plain
+    Normal,
+    /// accent colour: the main action of the page (Apply)
+    Suggested,
+    /// red: removes or overwrites something
+    Destructive,
+}
+
+/// A button with `title` that runs `on_click` when clicked.
+pub fn button(title: &str, btn_kind: ButtonKind, on_click: impl Fn(&gtk::Button) + 'static) -> gtk::Button {
+    let b = gtk::Button::with_label(title);
+    b.connect_clicked(on_click);
+    b.set_valign(gtk::Align::Center);
+    match btn_kind {
+        ButtonKind::Normal => {}
+        ButtonKind::Suggested => {
+            b.add_css_class("suggested-action");
+        }
+        ButtonKind::Destructive => {
+            b.add_css_class("destructive-action");
+        }
+    }
     b
 }
 
@@ -640,6 +674,39 @@ pub fn open_terminal(script: &str) -> Result<(), String> {
     Err("no terminal found (foot or alacritty)".into())
 }
 
+/// One row of `table`: the name dimmed on the left, the value selectable on the right.
+fn attach_table_row(key: &str, val: &str, index: usize, grid: &gtk::Grid) {
+    let k_label = gtk::Label::builder().label(key).xalign(0.0).yalign(0.0).width_chars(18).build();
+    k_label.add_css_class("dim-label");
+    let v_label = gtk::Label::builder()
+        .label(val)
+        .xalign(1.0)
+        .justify(gtk::Justification::Right)
+        .wrap(true)
+        .selectable(true)
+        .hexpand(true)
+        .build();
+    // figures (sizes, counts, frequencies, times) read as data
+    if val.starts_with(|c: char| c.is_ascii_digit()) {
+        v_label.add_css_class("value");
+        v_label.add_css_class("number");
+    }
+
+    grid.attach(&k_label, 0, index as i32, 1, 1);
+    grid.attach(&v_label, 1, index as i32, 1, 1);
+}
+
+/// Read-only name/value table (About), e.g. inside a `group`: names on the left,
+/// selectable values on the right, figures in the number style.
+pub fn table(rows: &[(String, String)]) -> gtk::Widget {
+    let grid = gtk::Grid::builder().row_spacing(6).column_spacing(18).build();
+
+    for (i, (k, v)) in rows.iter().enumerate() {
+        attach_table_row(k, v, i, &grid);
+    }
+    grid.upcast()
+}
+
 /// A titled group of settings: heading and a framed box for the rows.
 pub fn group(title: &str) -> (gtk::Box, gtk::Box) {
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 8);
@@ -671,8 +738,9 @@ pub fn row(label: &str, control: &impl IsA<gtk::Widget>) -> gtk::Box {
     b
 }
 
-/// Standard scrolled page with margins; returns (scroller, content box).
-pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box) {
+/// Standard scrolled page with margins; returns (scroller, content box, header). The page
+/// returns the scroller; tools such as Refresh go in the header (see `page_header`).
+pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box, gtk::Box) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(20)
@@ -681,13 +749,14 @@ pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box) {
         .margin_start(24)
         .margin_end(24)
         .build();
-    content.append(&page_header(title, subtitle));
+    let header = page_header(title, subtitle);
+    content.append(&header);
     let scroll = gtk::ScrolledWindow::builder()
         .child(&content)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
         .build();
-    (scroll, content)
+    (scroll, content, header)
 }
 
 /// Status line under a page: plain or error.
