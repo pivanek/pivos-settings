@@ -1,23 +1,17 @@
-# PivOS Settings, built from this checkout (the PKGBUILD lives in the project, it is not
-# meant for the AUR). Build: tools/build-repo.sh (package + pacman repo database).
-pkgname=pivos-settings
+# PivOS Settings and PivOS Display Layout, built from this checkout (the PKGBUILD lives in
+# the project, it is not meant for the AUR). Build: tools/build-repo.sh (packages + pacman
+# repo database). Two packages from one build, so either can be removed on its own:
+#   pivos-settings  the settings app
+#   pivos-displayd  small background service: the saved display layout again after a
+#                   monitor is switched on or plugged in (not needed with one monitor)
+pkgbase=pivos-settings
+pkgname=(pivos-settings pivos-displayd)
 pkgver=0.1.2
 pkgrel=1
 pkgdesc="PivOS Settings: displays, appearance, keyboard, language, network, sound, default apps, packages, diagnostics"
 arch=('x86_64')
 url="https://github.com/pivanek/pivos-settings"
 license=('GPL-3.0-only')
-depends=('gtk4' 'wlr-randr' 'libpulse' 'networkmanager' 'gsettings-desktop-schemas'
-         'glib2' 'gcc-libs' 'glibc')
-optdepends=('networkmanager-vpn-plugin-openvpn: import OpenVPN (.ovpn) files'
-            'labwc: keyboard, title bar and window theme settings'
-            'waybar: panel colours from the theme'
-            'foot: terminal colours from the theme'
-            'fuzzel: launcher colours from the theme'
-            'swaybg: background colour from the theme'
-            'xdg-terminal-exec: the default terminal set on the Default Apps page'
-            'curl: check for new versions'
-            'sudo: install languages, remove packages, update')
 makedepends=('cargo')
 options=('!lto' '!debug')
 # no download: the sources are this repository
@@ -39,10 +33,35 @@ check() {
   cargo test --release --locked --manifest-path "$(_root)/Cargo.toml"
 }
 
-package() {
+package_pivos-settings() {
+  depends=('gtk4' 'wlr-randr' 'libpulse' 'networkmanager' 'gsettings-desktop-schemas'
+           'glib2' 'gcc-libs' 'glibc')
+  # pivos-displayd is optional (not a dependency), so it can be removed on its own;
+  # PivOS installs both (packages/pivos.txt)
+  optdepends=('pivos-displayd: keep the saved display layout when a monitor is switched on or plugged in'
+              'networkmanager-vpn-plugin-openvpn: import OpenVPN (.ovpn) files'
+              'labwc: keyboard, title bar and window theme settings'
+              'waybar: panel colours from the theme'
+              'foot: terminal colours from the theme'
+              'fuzzel: launcher colours from the theme'
+              'swaybg: background colour from the theme'
+              'xdg-terminal-exec: the default terminal set on the Default Apps page'
+              'curl: check for new versions'
+              'sudo: install languages, remove packages, update')
   local root
   root=$(_root)
   install -Dm755 "$srcdir/target/release/pivos-settings" "$pkgdir/usr/bin/pivos-settings"
   install -Dm644 "$root/data/org.pivos.Settings.desktop" "$pkgdir/usr/share/applications/org.pivos.Settings.desktop"
   install -Dm644 "$root/data/org.pivos.Settings.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.pivos.Settings.svg"
+}
+
+package_pivos-displayd() {
+  pkgdesc="PivOS Display Layout: applies the saved display layout (PivOS Settings > Displays) again when a monitor is switched on or plugged in"
+  depends=('wlr-randr' 'gcc-libs' 'glibc')
+  optdepends=('pivos-settings: arrange the displays and save the layout')
+  local root
+  root=$(_root)
+  install -Dm755 "$srcdir/target/release/pivos-displayd" "$pkgdir/usr/bin/pivos-displayd"
+  # started at login; PivOS Settings > Startup Apps turns it off
+  install -Dm644 "$root/data/org.pivos.Displayd.desktop" "$pkgdir/etc/xdg/autostart/org.pivos.Displayd.desktop"
 }

@@ -265,7 +265,12 @@ pub fn wlr_args(confs: &[OutputConf]) -> Vec<String> {
         }
         a.push("--on".into());
         a.push("--mode".into());
-        a.push(format!("{}x{}@{:.6}Hz", c.width, c.height, c.refresh));
+        // virtual outputs (headless, some VMs) report 0 Hz, which wlr-randr refuses
+        a.push(if c.refresh > 0.0 {
+            format!("{}x{}@{:.6}Hz", c.width, c.height, c.refresh)
+        } else {
+            format!("{}x{}", c.width, c.height)
+        });
         a.push("--pos".into());
         a.push(format!("{},{}", c.x, c.y));
         a.push("--transform".into());
@@ -387,8 +392,10 @@ pub fn match_saved(saved: &[OutputConf], current: &[Output]) -> (Vec<OutputConf>
     (matched, missing)
 }
 
-/// `pivos-settings displays apply`: the saved layout at login.
-pub fn apply_saved() -> Result<String, String> {
+/// `pivos-settings displays apply` (the saved layout at login) and pivos-displayd (after a
+/// monitor is connected). `xwayland_wait`: how long to retry the X11 primary output while
+/// Xwayland may still be starting.
+pub fn apply_saved(xwayland_wait: Duration) -> Result<String, String> {
     let Some(cfg) = load_config()? else {
         return Ok(format!("no saved layout ({})", config_path().display()));
     };
@@ -406,8 +413,7 @@ pub fn apply_saved() -> Result<String, String> {
         msg += &format!("; not connected: {}", missing.join(", "));
     }
     if let Some(p) = matched.iter().find(|c| c.primary && c.enabled) {
-        // Xwayland may still be starting at login
-        match xprimary::set_with_retry(&p.name, Duration::from_secs(15)) {
+        match xprimary::set_with_retry(&p.name, xwayland_wait) {
             Ok(()) => msg += &format!("; X11 primary: {}", p.name),
             Err(e) => msg += &format!("; X11 primary not set: {e}"),
         }

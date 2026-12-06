@@ -49,13 +49,36 @@ is gone. Log out and back in afterwards: the login creates the keyring.
 
 Typing anywhere searches the settings, in English and Czech, with or without diacritics.
 
+## PivOS Display Layout (pivos-displayd)
+
+A small background service in its own package, `pivos-displayd`, built from this repository.
+It solves one problem: a monitor that is switched off often disconnects (DisplayPort does),
+and when it comes back, labwc gives it its default position and refresh rate instead of the
+layout saved on the Displays page.
+
+- It watches the monitors the compositor reports (Wayland, wlr-output-management) and, 1.5 s
+  after one is connected or disconnected, applies the saved layout from
+  `~/.config/pivos/displays.json`, the same as `pivos-settings displays apply`, including the
+  X11 primary display for games.
+- It does nothing at login (labwc autostart runs `pivos-settings displays apply`), nothing
+  when you change the layout yourself, and nothing until a layout is saved.
+- About 3 MB RSS, 1 MB of its own (PSS); no GTK, it sleeps until the compositor reports a
+  change. It needs only `wlr-randr`.
+- PivOS installs it together with `pivos-settings`, but it is not a dependency: with one
+  monitor you can turn it off (Startup Apps, entry "PivOS Display Layout") or remove it
+  (PivOS Apps, or `sudo pacman -R pivos-displayd`). Settings keep working without it.
+- It starts from `/etc/xdg/autostart/org.pivos.Displayd.desktop` and ends with the session.
+  Messages go to stderr; to see them, run `pivos-displayd` in a terminal (stop the one
+  started at login first: `pkill -x pivos-displayd`).
+
 ## Install
 
-PivOS installs it automatically as the package `pivos-settings`. Elsewhere, from a checkout:
+PivOS installs it automatically as the packages `pivos-settings` and `pivos-displayd`.
+Elsewhere, from a checkout:
 
 ```
 tools/build-repo.sh
-sudo pacman -U out/repo/pivos-settings-*.pkg.tar.zst
+sudo pacman -U out/repo/pivos-settings-*.pkg.tar.zst out/repo/pivos-displayd-*.pkg.tar.zst
 ```
 
 The `[pivos]` pacman repository is for updates with `pacman -Syu`. Its packages are not
@@ -68,7 +91,7 @@ Server = https://github.com/pivanek/pivos-settings/releases/download/repo
 ```
 
 For development, `tools/install-user.sh` installs the checkout for your user only
-(`~/.local`); `--uninstall` removes it.
+(`~/.local`, and pivos-displayd's entry in `~/.config/autostart`); `--uninstall` removes it.
 
 ## Command line
 
@@ -117,8 +140,8 @@ pacman lists what it will do and asks first.
 Needs Rust, GTK 4 and, for the package, base-devel.
 
 - `cargo build --release`, `cargo test --release`
-- `tools/build-repo.sh`: the package (`packaging/PKGBUILD`) and a pacman repository in
-  `out/repo/`. PivOS's `build.sh` copies it into the ISO when this repository is cloned
+- `tools/build-repo.sh`: both packages (`packaging/PKGBUILD`, a split package) and a pacman
+  repository in `out/repo/`. PivOS's `build.sh` copies it into the ISO when this repository is cloned
   next to PivOS.
 - Memory: `tools/measure-ram.sh` starts pages in a headless labwc of its own and fails
   above `MAX_RSS` (65 MB by default). Run it after every change.
@@ -130,8 +153,9 @@ Needs Rust, GTK 4 and, for the package, base-devel.
 ```
 src/pages/      one module per page, registered in pages/mod.rs
 src/*.rs        window (ui.rs), command line (main.rs) and the backends
+src/bin/pivos-displayd.rs   the pivos-displayd service (uses displays.rs and xprimary.rs, no GTK)
 src/style.css   GTK CSS; the applied palette replaces its @define-color pv_* block
-data/           launcher entry and icon (org.pivos.Settings)
+data/           launcher entry and icon (org.pivos.Settings), pivos-displayd's autostart entry
 packaging/      PKGBUILD
 tools/          package build, user install
 ```

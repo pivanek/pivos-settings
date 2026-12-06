@@ -62,7 +62,8 @@ fn main() -> ExitCode {
             }
             Err(e) => fail(&e),
         },
-        ["displays", "apply"] => match displays::apply_saved() {
+        // Xwayland may still be starting at login
+        ["displays", "apply"] => match displays::apply_saved(std::time::Duration::from_secs(15)) {
             Ok(msg) => {
                 println!("{msg}");
                 ExitCode::SUCCESS

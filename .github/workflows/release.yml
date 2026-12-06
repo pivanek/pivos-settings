@@ -42,4 +42,4 @@ jobs:
           cd out/repo
           R="--repo $GITHUB_REPOSITORY"
           gh release create "$GITHUB_REF_NAME" $R --title "$GITHUB_REF_NAME" \
-            --notes "pivos-settings $GITHUB_REF_NAME" ./*.pkg.tar.zst
+            --notes "pivos-settings and pivos-displayd $GITHUB_REF_NAME" ./*.pkg.tar.zst

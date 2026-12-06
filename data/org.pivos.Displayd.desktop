@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PivOS Display Layout
+Comment=Applies the saved display layout again when a monitor is switched on or plugged in
+Exec=pivos-displayd
+TryExec=pivos-displayd
+Icon=video-display-symbolic
+# started at login from /etc/xdg/autostart; not an app for the launcher
+NoDisplay=true

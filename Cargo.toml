@@ -4,6 +4,8 @@ version = "0.1.2"
 edition = "2021"
 description = "PivOS settings: displays, appearance, input, network, sound, default apps and diagnostics"
 license = "GPL-3.0-only"
+# `cargo run` without --bin starts the settings app, not pivos-displayd
+default-run = "pivos-settings"
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
@@ -15,6 +17,10 @@ libc = "0.2"
 gio-unix = "0.22"
 # XWayland primary output (X11 games treat it as monitor 0), no C libraries needed
 x11rb = { version = "0.14", features = ["randr"] }
+# pivos-displayd (own package): notices connected and disconnected monitors;
+# pure Rust Wayland client, no libwayland
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 
 [profile.release]
 lto = true

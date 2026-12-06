@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds the pivos-settings package and a pacman repository "pivos" around it.
-# Output: out/repo/ with the package, pivos.db and pivos.files (real files, not
-# symlinks, so they can be uploaded as release assets or served over HTTP).
+# Builds the packages of this repository (pivos-settings, pivos-displayd) and a pacman
+# repository "pivos" around them. Output: out/repo/ with the packages, pivos.db and
+# pivos.files (real files, not symlinks, so they can be uploaded as release assets or
+# served over HTTP).
 # Usage: tools/build-repo.sh   (as a normal user; needs base-devel and cargo)
 set -euo pipefail
 
@@ -21,8 +22,8 @@ cd "$ROOT/packaging"
 BUILDDIR=$BUILD PKGDEST=$OUT SRCDEST=$BUILD makepkg --force --cleanbuild --noconfirm "$@"
 
 cd "$OUT"
-pkg=$(ls -1 pivos-settings-*.pkg.tar.zst | grep -v -- '-debug-' | tail -1)
-repo-add -q pivos.db.tar.gz "$pkg"
+mapfile -t pkgs < <(ls -1 ./*.pkg.tar.zst | grep -v -- '-debug-')
+repo-add -q pivos.db.tar.gz "${pkgs[@]}"
 # replace repo-add's symlinks with copies
 for f in pivos.db pivos.files; do
   rm -f "$f"
