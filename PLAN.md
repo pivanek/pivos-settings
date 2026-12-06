@@ -27,6 +27,10 @@ Desktop:
 - **Keyboard shortcuts**: show and edit the labwc ones.
 - **Night light**: warmer colours in the evening. Needs a small program.
 - **Wallpaper, font and cursor**: in Appearance.
+- **Window overview** (pivos-overview, its own repository): draw with the CPU (default:
+  no animation, about 30 MB while open) or the GPU (animated, about 140 MB on NVIDIA while
+  open), and its key binding. Until then the overview reads `PIVOS_OVERVIEW_GPU=1`; the
+  setting needs a config file it reads instead.
 
 System:
 
@@ -40,3 +44,6 @@ System:
 ## Later
 
 - **Panel (waybar)**: which items it shows and where.
+- **Explanations** (long term): next to settings like CPU or GPU drawing, a short plain
+  explanation of what they really do and cost (memory, smoothness, battery), with the
+  measured numbers, so the choice is an informed one.
