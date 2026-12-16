@@ -7,6 +7,8 @@ use gtk::gio;
 use gtk::gio::prelude::*;
 use std::path::PathBuf;
 
+use crate::files;
+
 pub struct Kind {
     /// stable name for the command line
     pub id: &'static str,
@@ -102,16 +104,9 @@ pub fn set(k: &Kind, app_id: &str) -> Result<(), String> {
 
 // ---- terminal: xdg-terminals.list ----
 
-fn config_dir() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
-}
-
 /// Lists xdg-terminal-exec reads in the user's config, desktop-specific first.
 fn terminal_lists() -> Vec<PathBuf> {
-    let dir = config_dir();
+    let dir = files::config_home();
     let mut v: Vec<PathBuf> = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
         .split(':')
@@ -154,10 +149,7 @@ fn set_terminal(id: &str) -> Result<(), String> {
             Err(_) if last => String::new(),
             Err(_) => continue,
         };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        }
-        std::fs::write(path, with_terminal_first(&old, id)).map_err(|e| format!("{}: {e}", path.display()))?;
+        files::write_atomic(path, &with_terminal_first(&old, id))?;
     }
     Ok(())
 }

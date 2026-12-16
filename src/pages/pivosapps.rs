@@ -9,7 +9,8 @@ use std::rc::Rc;
 
 use super::Page;
 use crate::repo::{self, App, State};
-use crate::{packages, secrets, ui};
+use crate::files::size_text;
+use crate::{secrets, ui};
 
 pub const PAGE: Page = Page {
     id: "pivos-apps",
@@ -276,7 +277,7 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     texts.append(&desc);
     let version = match (&a.installed, &a.elsewhere) {
         (None, Some(p)) => format!("{} available · not a package: {p} is installed", a.version),
-        (None, None) => format!("{} · {}", a.version, packages::size_text(a.bytes)),
+        (None, None) => format!("{} · {}", a.version, size_text(a.bytes)),
         (Some(v), _) if a.has_update() => format!("Installed {v} · {} available", a.version),
         (Some(v), _) => format!("Installed {v}"),
     };

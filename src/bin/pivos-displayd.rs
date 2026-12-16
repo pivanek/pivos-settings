@@ -15,6 +15,9 @@
 #[path = "../displays.rs"]
 mod displays;
 #[allow(dead_code)]
+#[path = "../files.rs"]
+mod files;
+#[allow(dead_code)]
 #[path = "../xprimary.rs"]
 mod xprimary;
 

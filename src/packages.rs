@@ -4,7 +4,9 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::process::Command;
+
+use crate::command;
+use crate::files::size_text;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package {
@@ -52,8 +54,9 @@ pub fn blocked(p: &Package) -> Option<String> {
     None
 }
 
+/// pacman's whole output: a query's stderr says what went wrong.
 fn pacman(args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("pacman").args(args).env("LC_ALL", "C").output().map_err(|e| format!("cannot run pacman: {e}"))
+    command::new("pacman").args(args).output().map_err(|e| format!("cannot run pacman: {e}"))
 }
 
 pub fn query() -> Result<State, String> {
@@ -75,7 +78,7 @@ pub fn query() -> Result<State, String> {
     Ok(State { packages: all, unused, cache_files, cache_bytes })
 }
 
-/// Output of `LC_ALL=C pacman -Qi`.
+/// Output of `pacman -Qi` (in English: see command::new).
 fn parse_info(text: &str) -> Vec<Package> {
     let mut v = Vec::new();
     for block in text.split("\n\n") {
@@ -113,16 +116,6 @@ fn parse_size(s: &str) -> u64 {
     (n.parse::<f64>().unwrap_or(0.0) * factor) as u64
 }
 
-pub fn size_text(bytes: u64) -> String {
-    let mib = bytes as f64 / (1024.0 * 1024.0);
-    if mib >= 1024.0 {
-        format!("{:.1} GiB", mib / 1024.0)
-    } else if mib >= 1.0 {
-        format!("{mib:.1} MiB")
-    } else {
-        format!("{:.0} KiB", bytes as f64 / 1024.0)
-    }
-}
 
 /// Packages that own a visible launcher entry.
 fn app_packages() -> HashSet<String> {
@@ -138,7 +131,7 @@ fn app_packages() -> HashSet<String> {
         return HashSet::new();
     }
     // files no package owns only add a line to stderr
-    Command::new("pacman")
+    command::new("pacman")
         .args(["-Qqo", "--"])
         .args(&files)
         .output()
@@ -148,9 +141,9 @@ fn app_packages() -> HashSet<String> {
 
 /// Number of packages in the cache and the size of everything there.
 fn cache() -> (usize, u64) {
-    let dirs = Command::new("pacman-conf").arg("CacheDir").output().map(|o| o.stdout).unwrap_or_default();
+    let dirs = command::output("pacman-conf", &["CacheDir"]).unwrap_or_default();
     let (mut files, mut bytes) = (0, 0);
-    for dir in String::from_utf8_lossy(&dirs).lines() {
+    for dir in dirs.lines() {
         for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let Ok(m) = e.metadata() else { continue };
             if !m.is_file() {
@@ -178,6 +171,9 @@ pub fn remove_script(names: &[String]) -> Option<String> {
     Some(format!("sudo pacman -Rs -- {}", names.join(" ")))
 }
 
+/// Updates the whole system: Arch does not support installing or updating against an
+/// old system, so every install and update here starts with it.
+pub const UPDATE_SYSTEM: &str = "sudo pacman -Syu";
 /// Deletes cached packages that are not installed (other versions, removed packages).
 pub const CLEAN_CACHE: &str = "sudo pacman -Sc";
 /// Deletes every cached package.
@@ -237,11 +233,5 @@ Required By     : foo  bar\nInstalled Size  : 512.00 KiB\nInstall Reason  : Inst
             assert_eq!(remove_script(&[bad.to_string()]), None, "{bad}");
         }
         assert_eq!(remove_script(&[]), None);
-    }
-
-    #[test]
-    fn sizes() {
-        assert_eq!(size_text(512 * 1024), "512 KiB");
-        assert_eq!(size_text(3 * 1024 * 1024 * 1024), "3.0 GiB");
     }
 }

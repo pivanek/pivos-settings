@@ -2,7 +2,7 @@
 //! `<device category="…">` per kind. Only the categories and values we manage are
 //! touched; a value that is not set means the device's own default.
 
-use crate::labwc;
+use crate::{files, labwc};
 
 /// labwc device categories we write.
 pub const MOUSE: &str = "non-touch";
@@ -133,7 +133,7 @@ pub fn save(all: &[(&str, &Settings)]) -> Result<(), String> {
     for (category, s) in all {
         text = with_settings(&text, category, s);
     }
-    labwc::write_atomic(&path, &text)?;
+    files::write_atomic(&path, &text)?;
     labwc::reconfigure()
 }
 

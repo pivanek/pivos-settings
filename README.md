@@ -152,8 +152,10 @@ Needs Rust, GTK 4 and, for the package, base-devel.
 
 ```
 src/pages/      one module per page, registered in pages/mod.rs
-src/*.rs        window (ui.rs), command line (main.rs) and the backends
-src/bin/pivos-displayd.rs   the pivos-displayd service (uses displays.rs and xprimary.rs, no GTK)
+src/ui/         the window, sidebar and activity column, and what all pages are built from
+src/*.rs        command line (main.rs) and the backends; command.rs runs programs,
+                files.rs finds and writes the user's files
+src/bin/pivos-displayd.rs   the pivos-displayd service (uses displays.rs, files.rs and xprimary.rs, no GTK)
 src/style.css   GTK CSS; the applied palette replaces its @define-color pv_* block
 data/           launcher entry and icon (org.pivos.Settings), pivos-displayd's autostart entry
 packaging/      PKGBUILD

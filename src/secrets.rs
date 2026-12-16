@@ -11,6 +11,8 @@ use gtk::gio;
 use gtk::glib::{self, prelude::*, Variant, VariantTy};
 use std::collections::HashMap;
 
+use crate::command;
+
 /// Installed by the oo7 package; the Passwords page exists only when it is there.
 pub const DAEMON: &str = "/usr/lib/oo7-daemon";
 const BUS_NAME: &str = "org.freedesktop.secrets";
@@ -146,14 +148,7 @@ fn provider(bus: &gio::DBusConnection) -> Provider {
 fn conflicts() -> Vec<String> {
     OTHERS
         .iter()
-        .filter(|(pkg, _)| {
-            std::process::Command::new("pacman")
-                .args(["-Q", pkg])
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
-        })
+        .filter(|(pkg, _)| command::run("pacman", &["-Q", pkg]).is_ok())
         .map(|(pkg, _)| pkg.to_string())
         .collect()
 }

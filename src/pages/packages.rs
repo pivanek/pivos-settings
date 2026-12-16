@@ -10,6 +10,7 @@ use std::rc::Rc;
 use super::Page;
 use crate::packages::{self, Package, State};
 use crate::update::{self, Source};
+use crate::files::size_text;
 use crate::{search, ui};
 
 pub const PAGE: Page = Page {
@@ -304,13 +305,13 @@ fn show_summary(ui: &Ui, names: &gtk::Label, s: &State) {
             "{} package{}, {}",
             s.unused.len(),
             if s.unused.len() == 1 { "" } else { "s" },
-            packages::size_text(bytes)
+            size_text(bytes)
         )
     });
     names.set_text(&s.unused.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
     names.set_visible(!s.unused.is_empty());
     ui.remove_unused.set_sensitive(!s.unused.is_empty());
-    ui.cache.set_text(&format!("{} packages, {}", s.cache_files, packages::size_text(s.cache_bytes)));
+    ui.cache.set_text(&format!("{} packages, {}", s.cache_files, size_text(s.cache_bytes)));
     ui.clean.set_sensitive(s.cache_files > 0);
     ui.empty.set_sensitive(s.cache_files > 0);
 }
@@ -344,7 +345,7 @@ fn package_row(ui: &Rc<Ui>, p: &Package) -> gtk::Box {
     desc.add_css_class("caption");
     texts.append(&desc);
     let size = ui::value();
-    size.set_text(&packages::size_text(p.bytes));
+    size.set_text(&size_text(p.bytes));
     b.append(&texts);
     b.append(&size);
     // the same width with a button or a reason, so the sizes line up

@@ -2,14 +2,14 @@
 //! pacman to install it. The network is used only when the user asks.
 
 use std::path::Path;
-use std::process::Command;
+
+use crate::command;
+use crate::packages::UPDATE_SYSTEM;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LATEST: &str = "https://github.com/pivanek/pivos-settings/releases/latest";
 
 const DOWNLOADS: &str = "https://github.com/pivanek/pivos-settings/releases/download";
-/// The whole system, because Arch does not support updating single packages.
-const SYSTEM: &str = "sudo pacman -Syu";
 /// Set by tools/install-user.sh: the checkout this binary was built from.
 const CHECKOUT: Option<&str> = option_env!("PIVOS_SETTINGS_CHECKOUT");
 
@@ -25,21 +25,16 @@ pub enum Source {
     Unknown,
 }
 
-fn out(program: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(program).args(args).env("LC_ALL", "C").output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
-}
-
 /// How the running binary got here and what is installed.
 pub fn source() -> Source {
     let exe = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     // "/usr/bin/pivos-settings (deleted)" after an update replaced the running file
     let packaged = exe.starts_with("/usr/bin/pivos-settings");
-    let version = out("pacman", &["-Q", "pivos-settings"])
+    let version = command::output("pacman", &["-Q", "pivos-settings"])
         .and_then(|t| t.split_whitespace().nth(1).map(str::to_string));
     match version {
         Some(v) if packaged => {
-            let repos = out("pacman-conf", &["--repo-list"]).unwrap_or_default();
+            let repos = command::output("pacman-conf", &["--repo-list"]).unwrap_or_default();
             if repos.lines().any(|r| r == "pivos") { Source::Repo(v) } else { Source::NoRepo(v) }
         }
         _ => match CHECKOUT {
@@ -60,16 +55,16 @@ pub fn replaced() -> bool {
 /// Shell script for the terminal that installs `version`; None when there is no way to.
 pub fn script(source: &Source, version: &str) -> Option<String> {
     match source {
-        Source::Repo(_) => Some(SYSTEM.to_string()),
+        Source::Repo(_) => Some(UPDATE_SYSTEM.to_string()),
         Source::NoRepo(_) => {
             // downloaded first: pacman takes unsigned packages only from local files
             let file = format!("pivos-settings-{version}-1-x86_64.pkg.tar.zst");
             Some(format!(
-                "d=$(mktemp -d) && curl -fL -o \"$d/{file}\" {DOWNLOADS}/v{version}/{file} && {SYSTEM} && sudo pacman -U \"$d/{file}\""
+                "d=$(mktemp -d) && curl -fL -o \"$d/{file}\" {DOWNLOADS}/v{version}/{file} && {UPDATE_SYSTEM} && sudo pacman -U \"$d/{file}\""
             ))
         }
         Source::Checkout(dir) => {
-            let dir = format!("'{}'", dir.replace('\'', r"'\''"));
+            let dir = command::quote(dir);
             // cargo of rustup may be missing in the PATH of the session
             Some(format!("PATH=\"$PATH:$HOME/.cargo/bin\"; git -C {dir} pull --ff-only && {dir}/tools/install-user.sh"))
         }
@@ -85,14 +80,14 @@ fn version_in(url: &str) -> Option<String> {
 
 /// Version of the newest release (GitHub redirects "latest" to its tag).
 pub fn latest() -> Result<String, String> {
-    let url = out("curl", &["-sfIL", "--max-time", "15", "-o", "/dev/null", "-w", "%{url_effective}", LATEST])
+    let url = command::output("curl", &["-sfIL", "--max-time", "15", "-o", "/dev/null", "-w", "%{url_effective}", LATEST])
         .ok_or("GitHub is not reachable, or nothing is published yet")?;
     version_in(&url).ok_or_else(|| "no published version".to_string())
 }
 
 /// Is `a` newer than `b`? (pacman's own comparison; a missing package release is ignored)
 pub fn newer(a: &str, b: &str) -> bool {
-    out("vercmp", &[a, b]).and_then(|r| r.parse::<i32>().ok()).is_some_and(|r| r > 0)
+    command::output("vercmp", &[a, b]).and_then(|r| r.parse::<i32>().ok()).is_some_and(|r| r > 0)
 }
 
 #[cfg(test)]

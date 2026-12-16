@@ -7,7 +7,7 @@ use gtk::glib::prelude::ToVariant;
 use gtk::glib::{self, Variant};
 use std::collections::HashMap;
 
-use crate::ui::cmd;
+use crate::command;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Device {
@@ -78,7 +78,7 @@ pub fn split_terse(line: &str) -> Vec<String> {
 fn terse(args: &[&str]) -> Result<Vec<Vec<String>>, String> {
     let mut a = vec!["-t"];
     a.extend_from_slice(args);
-    Ok(cmd("nmcli", &a)?.lines().filter(|l| !l.is_empty()).map(split_terse).collect())
+    Ok(command::run("nmcli", &a)?.lines().filter(|l| !l.is_empty()).map(split_terse).collect())
 }
 
 pub fn query() -> Result<Net, String> {
@@ -87,7 +87,7 @@ pub fn query() -> Result<Net, String> {
         .filter(|f| f.len() >= 4 && f[1] != "loopback" && f[1] != "bridge" && !f[0].starts_with("veth"))
         .map(|f| Device { name: f[0].clone(), kind: f[1].clone(), state: f[2].clone(), connection: f[3].clone() })
         .collect::<Vec<_>>();
-    let wifi_enabled = cmd("nmcli", &["-t", "radio", "wifi"]).is_ok_and(|s| s.trim() == "enabled");
+    let wifi_enabled = command::run("nmcli", &["-t", "radio", "wifi"]).is_ok_and(|s| s.trim() == "enabled");
     let mut networks: Vec<Wifi> = Vec::new();
     if devices.iter().any(|d| d.kind == "wifi") && wifi_enabled {
         for f in terse(&["-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list", "--rescan", "no"])? {
@@ -118,27 +118,27 @@ pub fn query() -> Result<Net, String> {
 }
 
 pub fn set_wifi(on: bool) -> Result<(), String> {
-    cmd("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ())
+    command::run("nmcli", &["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ())
 }
 
 pub fn rescan() -> Result<(), String> {
-    cmd("nmcli", &["device", "wifi", "rescan"]).map(|_| ())
+    command::run("nmcli", &["device", "wifi", "rescan"]).map(|_| ())
 }
 
 pub fn up(uuid: &str) -> Result<(), String> {
-    cmd("nmcli", &["-w", "45", "connection", "up", "uuid", uuid]).map(|_| ())
+    command::run("nmcli", &["-w", "45", "connection", "up", "uuid", uuid]).map(|_| ())
 }
 
 pub fn down(uuid: &str) -> Result<(), String> {
-    cmd("nmcli", &["connection", "down", "uuid", uuid]).map(|_| ())
+    command::run("nmcli", &["connection", "down", "uuid", uuid]).map(|_| ())
 }
 
 pub fn forget(uuid: &str) -> Result<(), String> {
-    cmd("nmcli", &["connection", "delete", "uuid", uuid]).map(|_| ())
+    command::run("nmcli", &["connection", "delete", "uuid", uuid]).map(|_| ())
 }
 
 pub fn disconnect(device: &str) -> Result<(), String> {
-    cmd("nmcli", &["device", "disconnect", device]).map(|_| ())
+    command::run("nmcli", &["device", "disconnect", device]).map(|_| ())
 }
 
 /// Kinds of WiFi security this page can join; others go to nmtui.
@@ -212,10 +212,10 @@ pub fn join(ssid: &str, sec: Security, password: &str, hidden: bool) -> Result<(
         )
         .map_err(|e| dbus_message(&e))?;
     let path = reply.child_value(0).str().unwrap_or_default().to_string();
-    match cmd("nmcli", &["-w", "45", "connection", "up", "path", &path]) {
+    match command::run("nmcli", &["-w", "45", "connection", "up", "path", &path]) {
         Ok(_) => Ok(()),
         Err(e) => {
-            let _ = cmd("nmcli", &["connection", "delete", "path", &path]);
+            let _ = command::run("nmcli", &["connection", "delete", "path", &path]);
             if e.contains("Secrets were required") || e.contains("secrets") {
                 Err("wrong password?".into())
             } else {
@@ -233,7 +233,7 @@ fn dbus_message(e: &glib::Error) -> String {
 
 /// Joins an open network or one NetworkManager already knows.
 pub fn join_open(ssid: &str) -> Result<(), String> {
-    cmd("nmcli", &["-w", "45", "device", "wifi", "connect", ssid]).map(|_| ())
+    command::run("nmcli", &["-w", "45", "device", "wifi", "connect", ssid]).map(|_| ())
 }
 
 /// Imports a WireGuard (.conf) or OpenVPN (.ovpn) configuration file.
@@ -249,7 +249,7 @@ pub fn import_vpn(path: &str) -> Result<String, String> {
     } else {
         return Err("not a WireGuard (.conf) or OpenVPN (.ovpn) configuration".into());
     };
-    cmd("nmcli", &["connection", "import", "type", kind, "file", path])
+    command::run("nmcli", &["connection", "import", "type", kind, "file", path])
         .map(|out| out.trim().to_string())
 }
 

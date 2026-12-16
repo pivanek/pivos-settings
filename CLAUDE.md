@@ -24,14 +24,24 @@ jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček 
 ## Struktura
 
 - `src/main.rs`: příkazová řádka; bez parametrů otevře okno
-- `src/ui.rs`: okno, lišta, vyhledávání, sloupec aktivity a společné prvky (`page`, `group`,
-  `row`, `footer`, `bg`, `watch`, `open_terminal`, `set_status`, `log`)
+- `src/ui/`: GUI kolem stránek a jejich společné prvky; stránky volají všechno jako `ui::jméno`
+  (`mod.rs` vypisuje, co je ve kterém souboru): `window.rs` aplikace, okno a CSS, `sidebar.rs`
+  lišta s vyhledáváním, `activity.rs` sloupec aktivity (`log`), `widgets.rs` stavebnice stránky
+  (`page`, `group`, `row`, `dim`, `note`, `button`, `footer`, ...), `status.rs` stavový řádek
+  (`set_status`), `dialogs.rs` (`picker`), `tasks.rs` (`bg`, `watch`, `open_terminal`)
 - `src/pages/`: stránky; `mod.rs` je jejich registr
 - `src/*.rs`: backendy bez GUI (displays, theme, net, audio, locale, labwc, defapps, packages,
   pointer = myš v rc.xml, clock = timedatectl, autostart = XDG autostart, repo = aplikace z [pivos], secrets = hesla přes oo7 a D-Bus, ...)
+- `src/command.rs`: spouštění programů, jejichž výstup se čte (`run`, `output`, `new`, `child`
+  běží s `LC_ALL=C.UTF-8`, tedy anglicky), a `quote` pro sh. Nepoužívat pro terminál ani
+  aplikace, které vidí uživatel.
+- `src/files.rs`: cesty (`home`, `config_home` = `$XDG_CONFIG_HOME` nebo `~/.config`,
+  `cache_home`), `write_atomic` (tmp + rename) a `size_text`. Každý zápis do konfigurace jde
+  přes `write_atomic` a `config_home()`, takže test s vlastním `XDG_CONFIG_HOME` nesáhne na
+  skutečný `~/.config`.
 - `src/bin/pivos-displayd.rs`: samostatný balíček `pivos-displayd` (split PKGBUILD) – služba,
-  která po připojení/odpojení monitoru znovu použije uložené rozložení. Bere `displays.rs` a
-  `xprimary.rs` přes `#[path]`, **bez GTK** (binárka linkuje jen libc, ~3 MB RSS). Nesmí
+  která po připojení/odpojení monitoru znovu použije uložené rozložení. Bere `displays.rs`,
+  `files.rs` a `xprimary.rs` přes `#[path]`, **bez GTK** (binárka linkuje jen libc, ~3 MB RSS). Nesmí
   záviset na ničem s GTK/glib. Spouští ji `/etc/xdg/autostart/org.pivos.Displayd.desktop`
   (`data/`), vypíná se ve Startup Apps; pivos-settings ji má jen v `optdepends`.
 - `src/style.css`: vzhled; blok `@define-color pv_*` nahrazuje za běhu `theme.rs`

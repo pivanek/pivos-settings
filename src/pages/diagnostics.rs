@@ -11,7 +11,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::Page;
-use crate::{diag, displays, ui};
+use crate::{command, diag, displays, files, ui};
 
 pub const PAGE: Page = Page {
     id: "diagnostics",
@@ -147,11 +147,10 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
                 .and_then(|d| d.format("%Y%m%d-%H%M%S"))
                 .map(|s| s.to_string())
                 .unwrap_or_else(|_| "report".into());
-            let home = std::env::var("HOME").unwrap_or_default();
-            let path = format!("{home}/pivos-display-report-{stamp}.txt");
+            let path = files::home().join(format!("pivos-display-report-{stamp}.txt"));
             match std::fs::write(&path, report_text()) {
-                Ok(()) => status.set_text(&format!("Saved to {path}")),
-                Err(e) => status.set_text(&format!("Cannot save {path}: {e}")),
+                Ok(()) => status.set_text(&format!("Saved to {}", path.display())),
+                Err(e) => status.set_text(&format!("Cannot save {}: {e}", path.display())),
             }
         });
     }
@@ -195,7 +194,7 @@ impl LiveLog {
             ("udevadm", &["monitor", "--kernel", "--subsystem-match=drm"]),
         ];
         for (cmd, args) in commands {
-            match ui::child_command(cmd).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
+            match command::child(cmd).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() {
                 Ok(mut child) => {
                     let out = child.stdout.take().expect("piped stdout");
                     let tx = tx.clone();

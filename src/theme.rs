@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::labwc;
+use crate::{command, files, labwc};
 
 /// The colours a person picks. Everything else is derived.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -303,24 +303,16 @@ impl Tokens {
 
 // ---- storage ----
 
-fn config_dir() -> PathBuf {
-    labwc::config_dir().parent().map(Path::to_path_buf).unwrap_or_default()
-}
-
-fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-}
-
 pub fn theme_dir() -> PathBuf {
-    config_dir().join("pivos/theme")
+    files::config_home().join("pivos/theme")
 }
 
 fn palettes_dir() -> PathBuf {
-    config_dir().join("pivos/palettes")
+    files::config_home().join("pivos/palettes")
 }
 
 fn current_file() -> PathBuf {
-    config_dir().join("pivos/theme.json")
+    files::config_home().join("pivos/theme.json")
 }
 
 #[derive(Serialize, Deserialize)]
@@ -351,7 +343,7 @@ fn file_name(name: &str) -> String {
 
 pub fn save_custom(p: &Palette) -> Result<(), String> {
     let text = serde_json::to_string_pretty(p).map_err(|e| e.to_string())?;
-    labwc::write_atomic(&palettes_dir().join(file_name(&p.name)), &(text + "\n"))
+    files::write_atomic(&palettes_dir().join(file_name(&p.name)), &(text + "\n"))
 }
 
 pub fn delete_custom(name: &str) -> Result<(), String> {
@@ -623,7 +615,7 @@ fn ensure_line(path: &Path, line: &str) -> Result<(), String> {
     if text.lines().any(|l| l.trim() == line) {
         return Ok(());
     }
-    labwc::write_atomic(path, &format!("{line}\n{text}"))
+    files::write_atomic(path, &format!("{line}\n{text}"))
 }
 
 /// Sets key=value under [Settings] of a GTK settings.ini, keeping the rest.
@@ -655,7 +647,7 @@ fn set_gtk_setting(path: &Path, key: &str, value: &str) -> Result<(), String> {
         }
         out.push(format!("{key}={value}"));
     }
-    labwc::write_atomic(path, &(out.join("\n") + "\n"))
+    files::write_atomic(path, &(out.join("\n") + "\n"))
 }
 
 /// Writes every generated file and tells the running programs. Returns notes
@@ -664,28 +656,28 @@ pub fn apply(p: &Palette) -> Result<Vec<String>, String> {
     let t = Tokens::from(p);
     let mut notes = Vec::new();
     let dir = theme_dir();
-    let write = |name: &str, text: &str| labwc::write_atomic(&dir.join(name), text);
+    let write = |name: &str, text: &str| files::write_atomic(&dir.join(name), text);
 
     let current = serde_json::to_string_pretty(&Current { palette: p.clone() }).map_err(|e| e.to_string())?;
-    labwc::write_atomic(&current_file(), &(current + "\n"))?;
+    files::write_atomic(&current_file(), &(current + "\n"))?;
     write("background", &(t.ground.hex() + "\n"))?;
 
     // labwc: own theme directory, selected in rc.xml
-    labwc::write_atomic(&home().join(".local/share/themes/PivOS/labwc/themerc"), &labwc_themerc(&t))?;
+    files::write_atomic(&files::home().join(".local/share/themes/PivOS/labwc/themerc"), &labwc_themerc(&t))?;
     labwc::set_rc_theme_name("PivOS")?;
 
     // foot and fuzzel: our file, included from theirs
     write("foot.ini", &foot_ini(&t))?;
-    ensure_line(&config_dir().join("foot/foot.ini"), &format!("include={}", dir.join("foot.ini").display()))?;
+    ensure_line(&files::config_home().join("foot/foot.ini"), &format!("include={}", dir.join("foot.ini").display()))?;
     write("fuzzel.ini", &fuzzel_ini(&t))?;
-    ensure_line(&config_dir().join("fuzzel/fuzzel.ini"), &format!("include={}", dir.join("fuzzel.ini").display()))?;
+    ensure_line(&files::config_home().join("fuzzel/fuzzel.ini"), &format!("include={}", dir.join("fuzzel.ini").display()))?;
 
     // waybar: a complete style; only installed where the user has none of their own
     write("waybar.css", &waybar_css(&t))?;
-    let wb = config_dir().join("waybar/style.css");
+    let wb = files::config_home().join("waybar/style.css");
     let ours = format!("/* {HEADER} */\n@import url(\"file://{}\");\n", dir.join("waybar.css").display());
     match std::fs::read_to_string(&wb) {
-        Err(_) => labwc::write_atomic(&wb, &ours)?,
+        Err(_) => files::write_atomic(&wb, &ours)?,
         Ok(text) if text.contains(HEADER) => {}
         Ok(_) => notes.push("waybar has your own style.css, it was left as it is".into()),
     }
@@ -693,14 +685,11 @@ pub fn apply(p: &Palette) -> Result<Vec<String>, String> {
     // other applications: dark/light and the nearest named accent
     let pref = if t.dark { "true" } else { "false" };
     for v in ["gtk-3.0", "gtk-4.0"] {
-        set_gtk_setting(&config_dir().join(v).join("settings.ini"), "gtk-application-prefer-dark-theme", pref)?;
+        set_gtk_setting(&files::config_home().join(v).join("settings.ini"), "gtk-application-prefer-dark-theme", pref)?;
     }
     let scheme = if t.dark { "prefer-dark" } else { "prefer-light" };
     let gs = |k: &str, v: &str| {
-        Command::new("gsettings")
-            .args(["set", "org.gnome.desktop.interface", k, v])
-            .status()
-            .is_ok_and(|s| s.success())
+        command::run("gsettings", &["set", "org.gnome.desktop.interface", k, v]).is_ok()
     };
     if !gs("color-scheme", scheme) {
         notes.push("gsettings not available: other apps keep their light/dark choice".into());
@@ -710,7 +699,7 @@ pub fn apply(p: &Palette) -> Result<Vec<String>, String> {
 
     // running programs pick it up now
     let _ = labwc::reconfigure();
-    let _ = Command::new("pkill").args(["-SIGUSR2", "-x", "waybar"]).status();
+    let _ = command::run("pkill", &["-SIGUSR2", "-x", "waybar"]);
     restart_swaybg(&t.ground.hex());
     set_cached(&t);
     Ok(notes)
@@ -718,11 +707,11 @@ pub fn apply(p: &Palette) -> Result<Vec<String>, String> {
 
 /// Replaces a running swaybg (solid colour) with one in the new colour.
 fn restart_swaybg(color: &str) {
-    let running = Command::new("pgrep").args(["-x", "swaybg"]).status().is_ok_and(|s| s.success());
+    let running = command::run("pgrep", &["-x", "swaybg"]).is_ok();
     if !running {
         return;
     }
-    let _ = Command::new("pkill").args(["-x", "swaybg"]).status();
+    let _ = command::run("pkill", &["-x", "swaybg"]);
     let _ = Command::new("setsid")
         .args(["swaybg", "-c", color])
         .stdout(std::process::Stdio::null())

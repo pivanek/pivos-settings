@@ -5,9 +5,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 
-use crate::displays;
+use crate::{command, displays, files};
 
 /// (group title, rows of (name, value))
 pub type Info = Vec<(String, Vec<(String, String)>)>;
@@ -28,22 +27,6 @@ fn real(v: Option<String>) -> Option<String> {
     })
 }
 
-fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(cmd).args(args).output().ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
-}
-
-fn gib(bytes: f64) -> String {
-    if bytes >= 1024f64.powi(4) {
-        format!("{:.1} TiB", bytes / 1024f64.powi(4))
-    } else if bytes >= 1024f64.powi(3) {
-        format!("{:.1} GiB", bytes / 1024f64.powi(3))
-    } else {
-        format!("{:.0} MiB", bytes / 1024f64.powi(2))
-    }
-}
 
 pub fn collect() -> Info {
     let pci = PciIds::load();
@@ -109,7 +92,7 @@ fn device() -> Vec<(String, String)> {
             rows.push(("Type".into(), kind.into()));
         }
     }
-    if let Some(v) = run("systemd-detect-virt", &[]) {
+    if let Some(v) = command::output("systemd-detect-virt", &[]) {
         if v != "none" {
             rows.push(("Virtual machine".into(), v));
         }
@@ -141,7 +124,7 @@ fn system() -> Vec<(String, String)> {
     if let Some(k) = read("/proc/sys/kernel/osrelease") {
         rows.push(("Kernel".into(), k));
     }
-    if let Some(v) = run("labwc", &["--version"]) {
+    if let Some(v) = command::output("labwc", &["--version"]) {
         // "labwc 0.20.3 (+xwayland ...) wlroots-0.20.2"
         let mut parts = v.split_whitespace();
         let ver = parts.nth(1).unwrap_or("");
@@ -234,12 +217,12 @@ fn memory() -> Vec<(String, String)> {
     let mut rows = Vec::new();
     if g("MemTotal") > 0.0 {
         let used = g("MemTotal") - g("MemAvailable");
-        rows.push(("Total".into(), gib(g("MemTotal"))));
+        rows.push(("Total".into(), files::size_text(g("MemTotal") as u64)));
         rows.push((
             "In use".into(),
-            format!("{} ({:.0} %)", gib(used), used / g("MemTotal") * 100.0),
+            format!("{} ({:.0} %)", files::size_text(used as u64), used / g("MemTotal") * 100.0),
         ));
-        rows.push(("Available".into(), gib(g("MemAvailable"))));
+        rows.push(("Available".into(), files::size_text(g("MemAvailable") as u64)));
     }
     // swap devices: zram is compressed RAM, the rest is disk
     let swaps = read("/proc/swaps").unwrap_or_default();
@@ -251,7 +234,7 @@ fn memory() -> Vec<(String, String)> {
             let name = p.next()?;
             let size_kib: f64 = p.nth(1)?.parse().ok()?;
             let kind = if name.contains("zram") { "zram" } else { "disk" };
-            Some(format!("{} {kind}", gib(size_kib * 1024.0)))
+            Some(format!("{} {kind}", files::size_text((size_kib * 1024.0) as u64)))
         })
         .collect();
     rows.push((
@@ -289,7 +272,7 @@ fn graphics(pci: &PciIds) -> Vec<(String, String)> {
         let mut value = format!("{name}\ndriver: {driver}{version}");
         // VRAM: AMD reports it in sysfs
         if let Some(b) = read(dev.join("mem_info_vram_total")).and_then(|b| b.parse::<f64>().ok()) {
-            value += &format!(", {} VRAM", gib(b));
+            value += &format!(", {} VRAM", files::size_text(b as u64));
         }
         let label = if cards.len() > 1 { format!("GPU {}", i + 1) } else { "GPU".into() };
         rows.push((label, value));
@@ -312,7 +295,7 @@ fn graphics(pci: &PciIds) -> Vec<(String, String)> {
 fn storage() -> Vec<(String, String)> {
     let mut rows = Vec::new();
     // root filesystem: device, type, size, used
-    if let Some(df) = run("df", &["-B1", "--output=source,fstype,size,used,avail", "/"]) {
+    if let Some(df) = command::output("df", &["-B1", "--output=source,fstype,size,used,avail", "/"]) {
         if let Some(line) = df.lines().nth(1) {
             let p: Vec<&str> = line.split_whitespace().collect();
             if p.len() == 5 {
@@ -321,8 +304,8 @@ fn storage() -> Vec<(String, String)> {
                     "System (/)".into(),
                     format!(
                         "{} free of {} ({}, {})",
-                        gib(n(p[4])),
-                        gib(n(p[2])),
+                        files::size_text(n(p[4]) as u64),
+                        files::size_text(n(p[2]) as u64),
                         p[1],
                         p[0]
                     ),
@@ -352,7 +335,7 @@ fn storage() -> Vec<(String, String)> {
         let removable = if read(d.join("removable")).as_deref() == Some("1") { ", removable" } else { "" };
         rows.push((
             name,
-            format!("{model}, {}, {kind}{removable}", gib(sectors * 512.0)),
+            format!("{model}, {}, {kind}{removable}", files::size_text((sectors * 512.0) as u64)),
         ));
     }
     rows
@@ -360,7 +343,7 @@ fn storage() -> Vec<(String, String)> {
 
 fn network() -> Vec<(String, String)> {
     let mut rows = Vec::new();
-    let Some(out) = run("ip", &["-br", "addr"]) else { return rows };
+    let Some(out) = command::output("ip", &["-br", "addr"]) else { return rows };
     for line in out.lines() {
         let p: Vec<&str> = line.split_whitespace().collect();
         let Some(&name) = p.first() else { continue };

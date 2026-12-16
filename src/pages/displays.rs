@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::Page;
 use crate::displays::{self, Config, Output, OutputConf, TRANSFORMS};
-use crate::{theme, ui, xprimary};
+use crate::{labwc, theme, ui, xprimary};
 
 pub const PAGE: Page = Page {
     id: "displays",
@@ -771,22 +771,12 @@ fn keep_settings(ui: &Rc<Ui>, new: &[OutputConf]) {
             error = true;
         }
     }
-    if !autostart_applies() {
+    if !labwc::autostart_has("pivos-settings displays apply") {
         msgs.push(
             "Add \"pivos-settings displays apply &\" to ~/.config/labwc/autostart (and remove other wlr-randr lines) so it is applied at login."
                 .into(),
         );
     }
     set_status(ui, &msgs.join(" "), error);
-}
-
-fn autostart_applies() -> bool {
-    let home = std::env::var("HOME").unwrap_or_default();
-    std::fs::read_to_string(format!("{home}/.config/labwc/autostart"))
-        .map(|t| {
-            t.lines()
-                .any(|l| !l.trim_start().starts_with('#') && l.contains("pivos-settings displays apply"))
-        })
-        .unwrap_or(false)
 }
 

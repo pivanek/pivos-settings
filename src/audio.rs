@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use crate::ui::cmd;
+use crate::command;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Port {
@@ -57,7 +57,7 @@ pub struct Audio {
 }
 
 fn json(what: &str) -> Result<Vec<Value>, String> {
-    let out = cmd("pactl", &["-f", "json", "list", what])?;
+    let out = command::run("pactl", &["-f", "json", "list", what])?;
     serde_json::from_str(&out).map_err(|e| format!("cannot parse pactl output: {e}"))
 }
 
@@ -158,8 +158,8 @@ pub fn query() -> Result<Audio, String> {
         sources,
         streams,
         cards,
-        default_sink: cmd("pactl", &["get-default-sink"]).unwrap_or_default().trim().to_string(),
-        default_source: cmd("pactl", &["get-default-source"]).unwrap_or_default().trim().to_string(),
+        default_sink: command::output("pactl", &["get-default-sink"]).unwrap_or_default(),
+        default_source: command::output("pactl", &["get-default-source"]).unwrap_or_default(),
     })
 }
 
@@ -167,7 +167,7 @@ pub fn query() -> Result<Audio, String> {
 pub fn run(args: Vec<String>) {
     std::thread::spawn(move || {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        if let Err(e) = cmd("pactl", &args) {
+        if let Err(e) = command::run("pactl", &args) {
             eprintln!("pactl {}: {e}", args.join(" "));
         }
     });

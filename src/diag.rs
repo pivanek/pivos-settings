@@ -5,10 +5,9 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::displays::{self, Output, OutputConf};
-use crate::xprimary;
+use crate::{command, labwc, xprimary};
 
 /// Words that mark a kernel log line as display related (matched lowercase).
 const KLOG_WORDS: &[&str] = &[
@@ -16,19 +15,6 @@ const KLOG_WORDS: &[&str] = &[
     "link training", "flip", "modeset", "connector",
 ];
 const KLOG_LINES: usize = 80;
-
-fn run(cmd: &str, args: &[&str]) -> Result<String, String> {
-    let out = Command::new(cmd)
-        .args(args)
-        .output()
-        .map_err(|e| format!("cannot run {cmd}: {e}"))?;
-    let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    if out.status.success() {
-        Ok(text)
-    } else {
-        Err(format!("{cmd} failed: {}", String::from_utf8_lossy(&out.stderr).trim()))
-    }
-}
 
 fn read(p: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_string())
@@ -44,15 +30,15 @@ pub fn report() -> String {
 
     // ---- system ----
     section(&mut b, "System");
-    let _ = writeln!(b, "date:        {}", run("date", &["-Iseconds"]).unwrap_or_default().trim());
+    let _ = writeln!(b, "date:        {}", command::run("date", &["-Iseconds"]).unwrap_or_default().trim());
     let _ = writeln!(b, "kernel:      {}", read("/proc/sys/kernel/osrelease").unwrap_or_default());
     let _ = writeln!(b, "cmdline:     {}", read("/proc/cmdline").unwrap_or_default());
     for var in ["XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "WAYLAND_DISPLAY", "DISPLAY"] {
         let v = std::env::var(var).unwrap_or_else(|_| "(not set)".into());
         let _ = writeln!(b, "{var:<20} {v}");
     }
-    let labwc = run("labwc", &["--version"]).unwrap_or_else(|e| e);
-    let _ = writeln!(b, "labwc:       {}", labwc.trim());
+    let labwc_version = command::run("labwc", &["--version"]).unwrap_or_else(|e| e);
+    let _ = writeln!(b, "labwc:       {}", labwc_version.trim());
     let _ = writeln!(b, "pivos-settings {}", env!("CARGO_PKG_VERSION"));
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         f.push("Not running inside a Wayland session: compositor and Xwayland checks are skipped.".into());
@@ -96,7 +82,7 @@ pub fn report() -> String {
                 let _ = writeln!(b, "nvidia_drm modeset: (not readable as user; default on since driver 560)");
             }
         }
-        match run(
+        match command::run(
             "nvidia-smi",
             &[
                 "--query-gpu=name,driver_version,temperature.gpu,clocks.gr,clocks.mem,power.draw,pstate",
@@ -265,7 +251,7 @@ pub fn report() -> String {
 
     // ---- autostart ----
     section(&mut b, "labwc autostart (display related lines)");
-    let autostart = home().join(".config/labwc/autostart");
+    let autostart = labwc::config_dir().join("autostart");
     let text = read(&autostart).unwrap_or_default();
     let mut applies_saved = false;
     let mut others = Vec::new();
@@ -297,7 +283,7 @@ pub fn report() -> String {
 
     // ---- kernel log ----
     section(&mut b, &format!("Kernel log, display related (this boot, last {KLOG_LINES})"));
-    match run("journalctl", &["-k", "-b", "-o", "short-monotonic", "--no-pager", "-q"]) {
+    match command::run("journalctl", &["-k", "-b", "-o", "short-monotonic", "--no-pager", "-q"]) {
         Ok(log) => {
             let lines: Vec<&str> = log
                 .lines()
@@ -397,6 +383,3 @@ fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn home() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
-}

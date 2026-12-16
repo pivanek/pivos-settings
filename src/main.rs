@@ -24,9 +24,11 @@
 mod audio;
 mod autostart;
 mod clock;
+mod command;
 mod defapps;
 mod diag;
 mod displays;
+mod files;
 mod labwc;
 mod locale;
 mod net;

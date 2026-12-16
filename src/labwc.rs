@@ -7,14 +7,12 @@
 //! manage are touched there.
 
 use std::path::PathBuf;
-use std::process::Command;
 
+use crate::{command, files};
+
+/// ~/.config/labwc
 pub fn config_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
-    base.join("labwc")
+    files::config_home().join("labwc")
 }
 
 /// Our file in environment.d, e.g. env_file("keyboard") -> .../environment.d/50-pivos-keyboard.env
@@ -51,17 +49,13 @@ pub fn write_env(name: &str, vars: &[(&str, String)]) -> Result<(), String> {
     for (k, v) in vars {
         text += &format!("{k}={v}\n");
     }
-    write_atomic(&env_file(name), &text)
+    files::write_atomic(&env_file(name), &text)
 }
 
-pub fn write_atomic(path: &std::path::Path, text: &str) -> Result<(), String> {
-    let err = |e: std::io::Error| format!("{}: {e}", path.display());
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(err)?;
-    }
-    let tmp = path.with_extension("pivos-tmp");
-    std::fs::write(&tmp, text).map_err(err)?;
-    std::fs::rename(&tmp, path).map_err(err)
+/// Whether ~/.config/labwc/autostart runs a line with `command` (comments do not count).
+pub fn autostart_has(command: &str) -> bool {
+    std::fs::read_to_string(config_dir().join("autostart"))
+        .is_ok_and(|t| t.lines().any(|l| !l.trim_start().starts_with('#') && l.contains(command)))
 }
 
 /// Tells the running labwc to reload rc.xml and the environment files.
@@ -69,24 +63,12 @@ pub fn reconfigure() -> Result<(), String> {
     if std::env::var_os("LABWC_PID").is_none() {
         return Err("not running under labwc, the change applies at the next login".into());
     }
-    let out = Command::new("labwc")
-        .arg("--reconfigure")
-        .output()
-        .map_err(|e| format!("cannot run labwc: {e}"))?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+    command::run("labwc", &["--reconfigure"]).map(|_| ())
 }
 
 /// Ends the labwc session (back to the login screen).
 pub fn log_out() -> Result<(), String> {
-    Command::new("labwc")
-        .arg("--exit")
-        .status()
-        .map_err(|e| e.to_string())
-        .map(|_| ())
+    command::run("labwc", &["--exit"]).map(|_| ())
 }
 
 pub fn rc_path() -> PathBuf {
@@ -119,7 +101,7 @@ fn set_rc_section(section: &str, values: &[(&str, String)]) -> Result<(), String
     let path = rc_path();
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let new = set_section_values(&text, section, values);
-    write_atomic(&path, &new)
+    files::write_atomic(&path, &new)
 }
 
 /// Byte range of the inside of the first <section>...</section>, outside comments.

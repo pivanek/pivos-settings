@@ -10,6 +10,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::{files, labwc};
+
 /// The line that starts them from labwc's autostart.
 pub const RUN_LINE: &str = "pivos-settings autostart run >/dev/null 2>&1 &";
 
@@ -29,15 +31,9 @@ pub struct Entry {
     pub enabled: bool,
 }
 
-fn config_home() -> PathBuf {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"))
-}
-
+/// ~/.config/autostart
 pub fn user_dir() -> PathBuf {
-    config_home().join("autostart")
+    files::config_home().join("autostart")
 }
 
 fn system_dirs() -> Vec<PathBuf> {
@@ -180,10 +176,6 @@ fn with_key(text: &str, key: &str, value: &str) -> String {
     out.join("\n") + "\n"
 }
 
-fn write(path: &Path, text: &str) -> Result<(), String> {
-    crate::labwc::write_atomic(path, text)
-}
-
 pub fn set_enabled(e: &Entry, enabled: bool) -> Result<(), String> {
     let target = user_dir().join(&e.id);
     let text = std::fs::read_to_string(&e.path).map_err(|err| format!("{}: {err}", e.path.display()))?;
@@ -191,14 +183,14 @@ pub fn set_enabled(e: &Entry, enabled: bool) -> Result<(), String> {
     if keys(&text).contains_key("X-GNOME-Autostart-enabled") {
         text = with_key(&text, "X-GNOME-Autostart-enabled", if enabled { "true" } else { "false" });
     }
-    write(&target, &text)
+    files::write_atomic(&target, &text)
 }
 
 /// Starts the app `desktop_id` (an installed app, e.g. "firefox.desktop") after login.
 pub fn add(desktop_id: &str, source: &Path) -> Result<(), String> {
     let text = std::fs::read_to_string(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let text = with_key(&text, "Hidden", "false");
-    write(&user_dir().join(desktop_id), &text)
+    files::write_atomic(&user_dir().join(desktop_id), &text)
 }
 
 /// Removes the user's own entry; a package's entry can only be turned off.
@@ -211,13 +203,12 @@ pub fn remove(e: &Entry) -> Result<(), String> {
 
 /// Does labwc's autostart run us? (Systems installed before this page need the line.)
 pub fn hooked() -> bool {
-    std::fs::read_to_string(crate::labwc::config_dir().join("autostart"))
-        .is_ok_and(|t| t.lines().any(|l| !l.trim_start().starts_with('#') && l.contains("pivos-settings autostart run")))
+    labwc::autostart_has("pivos-settings autostart run")
 }
 
 /// Adds RUN_LINE to labwc's autostart (the rest of the file stays as it is).
 pub fn hook() -> Result<(), String> {
-    let path = crate::labwc::config_dir().join("autostart");
+    let path = labwc::config_dir().join("autostart");
     let mut text = std::fs::read_to_string(&path).unwrap_or_default();
     if !text.is_empty() && !text.ends_with('\n') {
         text.push('\n');
@@ -225,7 +216,7 @@ pub fn hook() -> Result<(), String> {
     text += "# apps from ~/.config/autostart and /etc/xdg/autostart (PivOS Settings > Startup Apps)\n";
     text += RUN_LINE;
     text.push('\n');
-    write(&path, &text)
+    files::write_atomic(&path, &text)
 }
 
 /// Starts every enabled entry; returns the names of those it started and the errors.

@@ -1,7 +1,7 @@
 //! Date and time through systemd's timedatectl: reading needs no rights, changes run
 //! with sudo in a terminal (PivOS has no polkit agent to ask for the password).
 
-use std::process::Command;
+use crate::command;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct State {
@@ -30,16 +30,7 @@ fn parse(text: &str) -> State {
 }
 
 fn run(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("timedatectl")
-        .args(args)
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|e| format!("cannot run timedatectl: {e}"))?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+    command::run("timedatectl", args)
 }
 
 pub fn query() -> Result<State, String> {

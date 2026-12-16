@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
-use crate::xprimary;
+use crate::{files, xprimary};
 
 #[derive(Deserialize, Clone, Debug)]
 pub struct Mode {
@@ -194,14 +194,9 @@ pub const TRANSFORMS: &[(&str, &str)] = &[
     ("flipped-270", "Portrait left, mirrored"),
 ];
 
+/// ~/.config/pivos/displays.json
 pub fn config_path() -> PathBuf {
-    let base = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
-        });
-    base.join("pivos/displays.json")
+    files::config_home().join("pivos/displays.json")
 }
 
 pub fn load_config() -> Result<Option<Config>, String> {
@@ -216,16 +211,8 @@ pub fn load_config() -> Result<Option<Config>, String> {
 }
 
 pub fn save_config(cfg: &Config) -> Result<(), String> {
-    let path = config_path();
-    let err = |e: std::io::Error| format!("{}: {e}", path.display());
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(err)?;
-    }
     let text = serde_json::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    // write + rename, so a crash never leaves a half written file
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text + "\n").map_err(err)?;
-    std::fs::rename(&tmp, &path).map_err(err)
+    files::write_atomic(&config_path(), &(text + "\n"))
 }
 
 pub fn query() -> Result<Vec<Output>, String> {
@@ -290,14 +277,7 @@ pub fn apply(confs: &[OutputConf], dry_run: bool) -> Result<(), String> {
     }
     let mut confs = confs.to_vec();
     normalize(&mut confs);
-    let mut cmd = Command::new("wlr-randr");
-    if dry_run {
-        cmd.arg("--dryrun");
-    }
-    let out = cmd
-        .args(wlr_args(&confs))
-        .output()
-        .map_err(|e| format!("cannot run wlr-randr: {e}"))?;
+    let out = wlr_randr(&confs, dry_run).map_err(|e| format!("cannot run wlr-randr: {e}"))?;
     if out.status.success() {
         Ok(())
     } else {
@@ -315,12 +295,17 @@ pub fn apply(confs: &[OutputConf], dry_run: bool) -> Result<(), String> {
     }
 }
 
+/// Runs wlr-randr with the layout; `dry_run` only asks whether it would be accepted.
+fn wlr_randr(confs: &[OutputConf], dry_run: bool) -> std::io::Result<std::process::Output> {
+    let mut cmd = Command::new("wlr-randr");
+    if dry_run {
+        cmd.arg("--dryrun");
+    }
+    cmd.args(wlr_args(confs)).output()
+}
+
 fn dry_run_ok(confs: &[OutputConf]) -> bool {
-    Command::new("wlr-randr")
-        .arg("--dryrun")
-        .args(wlr_args(confs))
-        .output()
-        .is_ok_and(|o| o.status.success())
+    wlr_randr(confs, true).is_ok_and(|o| o.status.success())
 }
 
 /// Tests each output alone, then without each risky setting, to name the cause.

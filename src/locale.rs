@@ -3,9 +3,10 @@
 //! read by /etc/profile.d/locale.sh). Generating a new locale needs root, so it
 //! runs in a terminal with sudo.
 
+use std::path::PathBuf;
 use std::process::Command;
 
-use crate::labwc;
+use crate::{command, files, labwc};
 
 /// Format categories set by "Formats" (LC_MESSAGES follows LANG).
 pub const FORMAT_VARS: &[&str] = &[
@@ -25,8 +26,8 @@ pub fn normalize(l: &str) -> String {
 
 /// UTF-8 locales generated on this system.
 pub fn installed() -> Vec<String> {
-    let out = Command::new("locale").arg("-a").output().map(|o| o.stdout).unwrap_or_default();
-    let mut v: Vec<String> = String::from_utf8_lossy(&out)
+    let out = command::output("locale", &["-a"]).unwrap_or_default();
+    let mut v: Vec<String> = out
         .lines()
         .filter(|l| l.contains('_') && l.to_lowercase().contains("utf8"))
         .map(normalize)
@@ -54,8 +55,7 @@ pub fn available(installed: &[String]) -> Vec<String> {
 pub fn current(var: &str) -> Option<String> {
     labwc::env_value("locale", var)
         .or_else(|| {
-            let home = std::env::var("HOME").ok()?;
-            let text = std::fs::read_to_string(format!("{home}/.config/locale.conf")).ok()?;
+            let text = std::fs::read_to_string(locale_conf()).ok()?;
             text.lines()
                 .filter_map(|l| l.split_once('='))
                 .find(|(k, _)| k.trim() == var)
@@ -71,12 +71,16 @@ pub fn save(lang: &str, formats: Option<&str>) -> Result<(), String> {
         vars.push((v, formats.unwrap_or(lang).to_string()));
     }
     labwc::write_env("locale", &vars)?;
-    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
     let mut text = String::from("# Written by PivOS Settings\n");
     for (k, v) in &vars {
         text += &format!("{k}={v}\n");
     }
-    labwc::write_atomic(std::path::Path::new(&format!("{home}/.config/locale.conf")), &text)
+    files::write_atomic(&locale_conf(), &text)
+}
+
+/// ~/.config/locale.conf, where /etc/profile.d/locale.sh looks ($XDG_CONFIG_HOME first).
+fn locale_conf() -> PathBuf {
+    files::config_home().join("locale.conf")
 }
 
 /// Shell script (run with sudo in a terminal) that enables and generates a locale.
@@ -94,6 +98,7 @@ pub fn install_script(locale: &str) -> String {
 
 /// Example date, number and currency in a locale.
 pub fn preview(locale: &str) -> String {
+    // not command::run: these must speak `locale`, not English
     let run = |args: &[&str]| {
         Command::new(args[0])
             .args(&args[1..])

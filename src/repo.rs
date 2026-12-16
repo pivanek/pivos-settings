@@ -5,7 +5,10 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::process::Command;
+
+use crate::command::{self, quote};
+use crate::files;
+use crate::packages::UPDATE_SYSTEM;
 
 /// Where the repository is published now: the releases of PivOS, made from the releases
 /// of all PivOS apps.
@@ -15,8 +18,6 @@ const NEW_SERVER: &str = "https://github.com/pivanek/PivOS/releases/download/rep
 const OLD_SERVER: &str = "https://github.com/pivanek/pivos-settings/releases/download/repo";
 /// Tried in order when pacman.conf has no [pivos].
 const DEFAULT_SERVERS: &[&str] = &[NEW_SERVER, OLD_SERVER];
-/// The whole system: Arch does not support updating or installing against an old system.
-const SYSTEM: &str = "sudo pacman -Syu";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {
@@ -67,13 +68,8 @@ impl State {
     }
 }
 
-fn out(program: &str, args: &[&str]) -> Option<String> {
-    let o = Command::new(program).args(args).env("LC_ALL", "C").output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
-}
-
 pub fn configured() -> bool {
-    out("pacman-conf", &["--repo-list"]).is_some_and(|t| t.lines().any(|r| r == "pivos"))
+    command::output("pacman-conf", &["--repo-list"]).is_some_and(|t| t.lines().any(|r| r == "pivos"))
 }
 
 /// Only https URLs made of plain characters: they go into a shell command.
@@ -88,7 +84,7 @@ fn safe_name(n: &str) -> bool {
 
 /// Servers of [pivos] in pacman.conf, with $repo and $arch filled in.
 fn conf_servers() -> Vec<String> {
-    out("pacman-conf", &["--repo", "pivos", "Server"])
+    command::output("pacman-conf", &["--repo", "pivos", "Server"])
         .unwrap_or_default()
         .lines()
         .map(|l| l.trim().replace("$repo", "pivos").replace("$arch", "x86_64"))
@@ -120,10 +116,7 @@ fn in_path(name: &str) -> Option<String> {
 }
 
 fn cache_dir() -> PathBuf {
-    let base = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache"));
-    base.join("pivos-settings")
+    files::cache_home().join("pivos-settings")
 }
 
 /// Contents of the database's desc files (one after another), as bsdtar writes them.
@@ -169,7 +162,7 @@ fn parse_db(text: &str) -> Vec<App> {
 }
 
 fn read_db(path: &std::path::Path) -> Option<Vec<App>> {
-    let text = out("bsdtar", &["-xOf", path.to_str()?])?;
+    let text = command::output("bsdtar", &["-xOf", path.to_str()?])?;
     Some(parse_db(&text))
 }
 
@@ -179,7 +172,7 @@ fn installed(names: &[&str]) -> HashMap<String, String> {
         return HashMap::new();
     }
     // not installed ones only add a line to stderr (and exit 1)
-    let o = Command::new("pacman").arg("-Q").args(names).env("LC_ALL", "C").output();
+    let o = command::new("pacman").arg("-Q").args(names).output();
     o.map(|o| {
         String::from_utf8_lossy(&o.stdout)
             .lines()
@@ -226,7 +219,7 @@ pub fn fetch() -> Result<State, String> {
     let tmp_s = tmp.to_string_lossy().into_owned();
     for server in servers(&conf_servers()) {
         let url = format!("{server}/pivos.db");
-        let ok = out("curl", &["-sfL", "--max-time", "20", "-o", &tmp_s, &url]).is_some();
+        let ok = command::output("curl", &["-sfL", "--max-time", "20", "-o", &tmp_s, &url]).is_some();
         let apps = if ok { read_db(&tmp) } else { None };
         if let Some(apps) = apps.filter(|a| !a.is_empty()) {
             let _ = std::fs::rename(&tmp, dir.join("pivos.db"));
@@ -236,10 +229,6 @@ pub fn fetch() -> Result<State, String> {
     }
     let _ = std::fs::remove_file(&tmp);
     Err("The PivOS repository is not reachable (no internet, or GitHub is down)".into())
-}
-
-fn quote(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 /// Installs or updates `apps`. With [pivos] in pacman.conf it is pacman's normal way;
@@ -252,7 +241,7 @@ pub fn install_script(apps: &[&App], configured: bool, server: &str) -> Option<S
     }
     if configured {
         let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
-        return Some(format!("{SYSTEM} --needed -- {}", names.join(" ")));
+        return Some(format!("{UPDATE_SYSTEM} --needed -- {}", names.join(" ")));
     }
     if !safe_url(server) || !apps.iter().all(|a| a.sha256.len() == 64 && a.sha256.chars().all(|c| c.is_ascii_hexdigit())) {
         return None;
@@ -261,8 +250,8 @@ pub fn install_script(apps: &[&App], configured: bool, server: &str) -> Option<S
     for a in apps {
         s += &format!(" && curl -fL -o {f} {u} && echo '{sum}  {f}' | sha256sum -c -", f = quote(&a.filename), u = quote(&format!("{server}/{}", a.filename)), sum = a.sha256);
     }
-    let files: Vec<String> = apps.iter().map(|a| quote(&a.filename)).collect();
-    Some(format!("{s} && {SYSTEM} && sudo pacman -U -- {}", files.join(" ")))
+    let downloaded: Vec<String> = apps.iter().map(|a| quote(&a.filename)).collect();
+    Some(format!("{s} && {UPDATE_SYSTEM} && sudo pacman -U -- {}", downloaded.join(" ")))
 }
 
 pub fn remove_script(app: &App) -> Option<String> {
@@ -271,7 +260,7 @@ pub fn remove_script(app: &App) -> Option<String> {
 
 /// Changes the old address of [pivos] in /etc/pacman.conf to the new one.
 pub fn move_script() -> String {
-    format!("sudo sed -i 's#^Server *= *{OLD_SERVER}/*$#Server = {NEW_SERVER}#' /etc/pacman.conf && {SYSTEM}")
+    format!("sudo sed -i 's#^Server *= *{OLD_SERVER}/*$#Server = {NEW_SERVER}#' /etc/pacman.conf && {UPDATE_SYSTEM}")
 }
 
 /// Adds [pivos] to /etc/pacman.conf (not signed yet, like on the PivOS ISO) and updates
@@ -279,7 +268,7 @@ pub fn move_script() -> String {
 pub fn setup_script(server: &str) -> String {
     let server = if safe_url(server) { server } else { DEFAULT_SERVERS[0] };
     format!(
-        "grep -q '^\\[pivos\\]' /etc/pacman.conf || printf '\\n[pivos]\\n# PivOS packages. Not signed yet.\\nSigLevel = Optional TrustAll\\nServer = %s\\n' {} | sudo tee -a /etc/pacman.conf >/dev/null && {SYSTEM}",
+        "grep -q '^\\[pivos\\]' /etc/pacman.conf || printf '\\n[pivos]\\n# PivOS packages. Not signed yet.\\nSigLevel = Optional TrustAll\\nServer = %s\\n' {} | sudo tee -a /etc/pacman.conf >/dev/null && {UPDATE_SYSTEM}",
         quote(server)
     )
 }
