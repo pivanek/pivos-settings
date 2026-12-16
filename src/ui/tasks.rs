@@ -1,6 +1,7 @@
 //! Work that must not block the window: a function off the GUI thread (`bg`), a monitor
-//! command while a page is shown (`watch`) and a terminal for steps that need sudo
-//! (`open_terminal`).
+//! command while a page is shown (`watch`), a terminal for steps that need sudo
+//! (`open_terminal`, pages use `Status::terminal`) and noticing the user is back from it
+//! (`on_return`).
 
 use gtk::glib;
 use gtk::prelude::*;
@@ -90,4 +91,14 @@ pub fn open_terminal(script: &str) -> Result<(), String> {
         }
     }
     Err("no terminal found (foot or alacritty)".into())
+}
+
+/// Calls `f` whenever the window is active again: the user is back from a terminal the
+/// page opened (or from another window), so what the page shows may be old.
+pub fn on_return(win: &gtk::ApplicationWindow, f: impl Fn() + 'static) {
+    win.connect_is_active_notify(move |w| {
+        if w.is_active() && w.is_visible() {
+            f();
+        }
+    });
 }

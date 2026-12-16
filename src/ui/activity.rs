@@ -1,5 +1,5 @@
 //! The activity column on the right: what happened in this session, newest first. Pages
-//! add a line with `log`; `set_status` (status.rs) does it for them.
+//! add a line with `log`; `Status` (status.rs) does it for them.
 
 use gtk::glib;
 use gtk::prelude::*;

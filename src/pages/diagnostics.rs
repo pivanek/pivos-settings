@@ -66,17 +66,13 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let copy = gtk::Button::with_label("Copy report");
     let save = gtk::Button::with_label("Save report");
     let live = gtk::ToggleButton::with_label("Live event log");
-    let status = gtk::Label::builder().xalign(0.0).hexpand(true).wrap(true).build();
-    status.add_css_class("dim-label");
-    status.set_visible(false);
-    // shown only while it says something
-    status.connect_label_notify(|l| l.set_visible(!l.label().is_empty()));
+    let status = ui::Status::new();
     for w in [refresh.upcast_ref::<gtk::Widget>(), copy.upcast_ref(), save.upcast_ref(), live.upcast_ref()] {
         buttons.append(w);
     }
     page.append(&buttons);
     // its own line under the tools, so it never gets squeezed next to them
-    page.append(&status);
+    page.append(status.widget());
 
     let (report_scroll, report_view) = text_view();
     let (live_scroll, live_view) = text_view();
@@ -93,7 +89,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         let refresh = refresh.clone();
         move || {
             refresh.set_sensitive(false);
-            status.set_text("Collecting…");
+            status.info("Collecting…");
             let report_view = report_view.clone();
             let status = status.clone();
             let refresh = refresh.clone();
@@ -108,7 +104,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
                 let mark = buf.create_mark(None, &buf.start_iter(), true);
                 report_view.scroll_mark_onscreen(&mark);
                 buf.delete_mark(&mark);
-                status.set_text("");
+                status.clear();
                 refresh.set_sensitive(true);
             });
         }
@@ -137,7 +133,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         let status = status.clone();
         copy.connect_clicked(move |btn| {
             btn.clipboard().set_text(&report_text());
-            status.set_text("Copied to the clipboard.");
+            status.info("Report copied to the clipboard");
         });
     }
     {
@@ -149,8 +145,8 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
                 .unwrap_or_else(|_| "report".into());
             let path = files::home().join(format!("pivos-display-report-{stamp}.txt"));
             match std::fs::write(&path, report_text()) {
-                Ok(()) => status.set_text(&format!("Saved to {}", path.display())),
-                Err(e) => status.set_text(&format!("Cannot save {}: {e}", path.display())),
+                Ok(()) => status.info(&format!("Report saved to {}", path.display())),
+                Err(e) => status.error(&format!("Cannot save {}: {e}", path.display())),
             }
         });
     }

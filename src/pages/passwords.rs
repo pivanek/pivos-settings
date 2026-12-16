@@ -33,7 +33,6 @@ const REVEAL_SECS: u32 = 30;
 struct Ui {
     win: gtk::ApplicationWindow,
     shown: RefCell<Option<State>>,
-    busy: Cell<bool>,
     notices: gtk::Box,
     state: gtk::Label,
     lock: gtk::Button,
@@ -42,7 +41,7 @@ struct Ui {
     list: gtk::Box,
     count: gtk::Label,
     protection: gtk::Box,
-    status: gtk::Label,
+    status: ui::Status,
     /// the label showing a password now, hidden again on a timer or when the page goes
     revealed: RefCell<Option<(gtk::Label, gtk::Button, glib::SourceId)>>,
     /// bumped on every copy: only the newest copy's timer clears the clipboard
@@ -58,7 +57,6 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let ui = Rc::new(Ui {
         win: win.clone(),
         shown: RefCell::new(None),
-        busy: Cell::new(false),
         notices: gtk::Box::new(gtk::Orientation::Vertical, 12),
         state: gtk::Label::builder().xalign(0.0).build(),
         lock: gtk::Button::with_label("Lock now"),
@@ -67,7 +65,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
         count: ui::dim(""),
         protection: gtk::Box::new(gtk::Orientation::Vertical, 6),
-        status: ui::status_label(),
+        status: ui::Status::new(),
         revealed: RefCell::new(None),
         copies: Cell::new(0),
     });
@@ -102,7 +100,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let footer = ui::footer();
     let refresh_btn = gtk::Button::with_mnemonic("_Refresh");
     footer.append(&refresh_btn);
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
 
     {
         let ui = ui.clone();
@@ -119,8 +117,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     }
     {
         let ui = ui.clone();
-        win.connect_is_active_notify(move |w| {
-            if w.is_active() && w.is_visible() && ui.list.is_mapped() {
+        ui::on_return(win, move || {
+            if ui.list.is_mapped() {
                 refresh(&ui);
             }
         });
@@ -161,28 +159,14 @@ fn refresh(ui: &Rc<Ui>) {
     let ui = ui.clone();
     ui::bg(secrets::query, move |r| match r {
         Ok(s) => show(&ui, s),
-        Err(e) => ui::set_status(&ui.status, &e, true),
+        Err(e) => ui.status.error(&e),
     });
 }
 
 /// Runs a password-store action off the GUI thread, then reads the state again.
-fn action(ui: &Rc<Ui>, doing: &str, done: &'static str, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
-    if ui.busy.replace(true) {
-        return;
-    }
-    ui::set_status(&ui.status, doing, false);
+fn action(ui: &Rc<Ui>, doing: &str, done: &str, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
     let u = ui.clone();
-    ui::bg(f, move |r| {
-        u.busy.set(false);
-        match r {
-            Ok(()) => {
-                ui::set_status(&u.status, "", false);
-                ui::log(ui::Event::Ok, done);
-            }
-            Err(e) => ui::set_status(&u.status, &e, true),
-        }
-        refresh(&u);
-    });
+    ui.status.run(doing, done, f, move || refresh(&u));
 }
 
 fn notice(ui: &Ui, title: &str, text: &str) {
@@ -357,7 +341,7 @@ fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
             let path = path.clone();
             ui::bg(move || secrets::secret(&path), move |r| match r {
                 Ok(text) => reveal(&ui, &secret, &btn, text),
-                Err(e) => ui::set_status(&ui.status, &e, true),
+                Err(e) => ui.status.error(&e),
             });
         });
     }
@@ -368,7 +352,7 @@ fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
             let path = path.clone();
             ui::bg(move || secrets::secret(&path), move |r| match r {
                 Ok(text) => copy_secret(&ui, text),
-                Err(e) => ui::set_status(&ui.status, &e, true),
+                Err(e) => ui.status.error(&e),
             });
         });
     }
@@ -413,7 +397,7 @@ fn copy_secret(ui: &Rc<Ui>, text: String) {
     clipboard.set_text(&text);
     let n = ui.copies.get() + 1;
     ui.copies.set(n);
-    ui::set_status(&ui.status, &format!("Copied. The clipboard is cleared in {REVEAL_SECS} seconds."), false);
+    ui.status.info(&format!("Copied. The clipboard is cleared in {REVEAL_SECS} seconds."));
     let ui = ui.clone();
     glib::timeout_add_seconds_local_once(REVEAL_SECS, move || {
         // only if nothing else was copied since: compare what the clipboard holds now
@@ -425,7 +409,7 @@ fn copy_secret(ui: &Rc<Ui>, text: String) {
             if let Ok(Some(now)) = clipboard.read_text_future().await {
                 if now.as_str() == text {
                     clipboard.set_text("");
-                    ui::set_status(&ui.status, "Clipboard cleared", false);
+                    ui.status.info("Clipboard cleared");
                 }
             }
             secrets::wipe(text);

@@ -50,7 +50,7 @@ struct Ui {
     cache: gtk::Label,
     clean: gtk::Button,
     empty: gtk::Button,
-    status: gtk::Label,
+    status: ui::Status,
 }
 
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
@@ -78,7 +78,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         cache: ui::value(),
         clean: gtk::Button::with_label("Delete old packages…"),
         empty: gtk::Button::builder().label("Delete everything…").css_classes(["destructive-action"]).margin_start(24).build(),
-        status: ui::status_label(),
+        status: ui::Status::new(),
     });
 
     let (g, inner) = ui::group("PivOS Settings");
@@ -125,7 +125,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let footer = ui::footer();
     let reload = gtk::Button::with_label("Reload");
     footer.append(&reload);
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
 
     {
         let ui = ui.clone();
@@ -143,19 +143,15 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         let ui = ui.clone();
         ui.update.clone().connect_clicked(move |_| {
             let Some(script) = ui.script.borrow().clone() else { return };
-            match ui::open_terminal(&script) {
-                Ok(()) => {
-                    ui.updating.set(true);
-                    ui::set_status(&ui.status, "Opened a terminal to install the update", false);
-                }
-                Err(e) => ui::set_status(&ui.status, &e, true),
+            if ui.status.terminal(&script, "install the update") {
+                ui.updating.set(true);
             }
         });
     }
     {
         let ui = ui.clone();
-        win.connect_is_active_notify(move |w| {
-            if w.is_active() && ui.updating.get() {
+        ui::on_return(win, move || {
+            if ui.updating.get() {
                 let ui = ui.clone();
                 ui::bg(update::source, move |s| show_source(&ui, s));
             }
@@ -191,8 +187,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     // back from the terminal
     {
         let scroll = scroll.clone();
-        win.connect_is_active_notify(move |w| {
-            if w.is_active() && scroll.is_mapped() {
+        ui::on_return(win, move || {
+            if scroll.is_mapped() {
                 load();
             }
         });
@@ -200,11 +196,13 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     ui::with_footer(&scroll, &footer)
 }
 
+/// Opens a terminal that removes `what`; None: the names were not valid package names.
 fn run(ui: &Ui, script: Option<String>, what: &str) {
-    let result = script.ok_or_else(|| "nothing to remove".to_string()).and_then(|s| ui::open_terminal(&s));
-    match result {
-        Ok(()) => ui::set_status(&ui.status, &format!("Opened a terminal to remove {what}"), false),
-        Err(e) => ui::set_status(&ui.status, &e, true),
+    match script {
+        Some(s) => {
+            ui.status.terminal(&s, &format!("remove {what}"));
+        }
+        None => ui.status.error("Nothing to remove"),
     }
 }
 
@@ -226,7 +224,7 @@ fn show_source(ui: &Ui, source: Source) {
         ui.update.set_visible(false);
         // the note may be scrolled out of sight
         if ui.updating.replace(false) {
-            ui::set_status(&ui.status, &text, false);
+            ui.status.info(&text);
         }
     }
     ui.source.replace(source);
@@ -291,7 +289,7 @@ fn load(ui: &Rc<Ui>, names: &gtk::Label) {
                 *ui.shown.borrow_mut() = Some(s);
                 show_list(&ui);
             }
-            Err(e) => ui::set_status(&ui.status, &e, true),
+            Err(e) => ui.status.error(&e),
         }
     });
 }

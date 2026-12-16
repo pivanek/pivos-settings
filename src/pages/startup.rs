@@ -37,8 +37,8 @@ struct Ui {
     /// after Turn on, when the notice with the focused button disappears.
     add: gtk::Button,
     /// The line in the footer that says what the last action did ("Chromium starts after
-    /// login") or why it failed; also logged in the activity column (`ui::set_status`).
-    status: gtk::Label,
+    /// login") or why it failed; also logged in the activity column (see `ui::Status`).
+    status: ui::Status,
 }
 
 /// Builds the page: the notice, the list of entries with Add app…, the status footer.
@@ -57,7 +57,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         turn_on,
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
         add: gtk::Button::builder().label("Add app…").halign(gtk::Align::Start).build(),
-        status: ui::status_label(),
+        status: ui::Status::new(),
     });
 
     page.append(&ui.hook);
@@ -72,7 +72,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     connect(&ui, &scroll, win);
 
     let footer = ui::footer();
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
     ui::with_footer(&scroll, &footer)
 }
 
@@ -91,12 +91,12 @@ fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow, win: &gtk::ApplicationWind
 fn turn_on(ui: &Rc<Ui>) {
     match autostart::hook() {
         Ok(()) => {
-            ui::set_status(&ui.status, "Startup apps start at the next login", false);
+            ui.status.info("Startup apps start at the next login");
             fill(ui);
             // the button is gone with its notice: keep the keyboard focus on the page
             ui.add.grab_focus();
         }
-        Err(e) => ui::set_status(&ui.status, &e, true),
+        Err(e) => ui.status.error(&e),
     }
 }
 
@@ -164,10 +164,10 @@ fn remove_button(ui: &Rc<Ui>, e: &Entry) -> gtk::Button {
     let (ui, e) = (ui.clone(), e.clone());
     remove.connect_clicked(move |_| match autostart::remove(&e) {
         Ok(()) => {
-            ui::set_status(&ui.status, &format!("{} removed from startup", e.name), false);
+            ui.status.info(&format!("{} removed from startup", e.name));
             fill(&ui);
         }
-        Err(err) => ui::set_status(&ui.status, &err, true),
+        Err(err) => ui.status.error(&err),
     });
     remove
 }
@@ -179,9 +179,9 @@ fn enabled_switch(ui: &Rc<Ui>, e: Entry) -> gtk::Switch {
     switch.connect_active_notify(move |s| match autostart::set_enabled(&e, s.is_active()) {
         Ok(()) => {
             let what = if s.is_active() { "starts" } else { "does not start" };
-            ui::set_status(&ui.status, &format!("{} {what} after login", e.name), false);
+            ui.status.info(&format!("{} {what} after login", e.name));
         }
-        Err(err) => ui::set_status(&ui.status, &err, true),
+        Err(err) => ui.status.error(&err),
     });
     switch
 }
@@ -233,9 +233,9 @@ fn add_app(ui: &Rc<Ui>, a: &gio_unix::DesktopAppInfo) {
     };
     match result {
         Ok(()) => {
-            ui::set_status(&ui.status, &format!("{} starts after login", a.display_name()), false);
+            ui.status.info(&format!("{} starts after login", a.display_name()));
             fill(ui);
         }
-        Err(e) => ui::set_status(&ui.status, &e, true),
+        Err(e) => ui.status.error(&e),
     }
 }

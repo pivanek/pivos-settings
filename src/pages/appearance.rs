@@ -31,7 +31,7 @@ struct Ui {
     cards: gtk::FlowBox,
     edit: gtk::Button,
     delete: gtk::Button,
-    status: gtk::Label,
+    status: ui::Status,
     hint: gtk::Label,
 }
 
@@ -56,7 +56,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
             .build(),
         edit: gtk::Button::with_label("Edit…"),
         delete: gtk::Button::with_label("Delete"),
-        status: ui::status_label(),
+        status: ui::Status::new(),
         hint: gtk::Label::builder().xalign(0.0).wrap(true).build(),
     });
     ui.hint.add_css_class("warning-text");
@@ -85,7 +85,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let apply = gtk::Button::with_label("Apply");
     apply.add_css_class("suggested-action");
     footer.append(&apply);
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
 
     *ui.applied.borrow_mut() = theme::current().name;
     *ui.selected.borrow_mut() = ui.applied.borrow().clone();
@@ -125,7 +125,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
                     *ui.selected.borrow_mut() = ui.applied.borrow().clone();
                     load(&ui);
                 }
-                Err(e) => ui::set_status(&ui.status, &e, true),
+                Err(e) => ui.status.error(&e),
             }
         });
     }
@@ -134,7 +134,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         apply.connect_clicked(move |b| {
             let p = selected_palette(&ui);
             b.set_sensitive(false);
-            ui::set_status(&ui.status, "Applying…", false);
+            ui.status.info("Applying…");
             let (u, b) = (ui.clone(), b.clone());
             let name = p.name.clone();
             ui::bg(move || theme::apply(&p), move |r| {
@@ -144,14 +144,13 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
                         ui::reload_theme();
                         u.win.queue_draw();
                         *u.applied.borrow_mut() = name.clone();
-                        ui::set_status(&u.status, "", false);
-                        ui::log(ui::Event::Ok, &format!("Theme \"{name}\" applied to the desktop"));
+                        u.status.done(&format!("Theme \"{name}\" applied to the desktop"));
                         for n in notes {
                             ui::log(ui::Event::Warn, &n);
                         }
                         load(&u);
                     }
-                    Err(e) => ui::set_status(&u.status, &e, true),
+                    Err(e) => u.status.error(&e),
                 }
             });
         });
@@ -442,7 +441,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
             let clash = replaces.as_deref().map_or(true, |old| !old.eq_ignore_ascii_case(&p.name))
                 && ui.palettes.borrow().iter().any(|(q, _)| q.name.eq_ignore_ascii_case(&p.name));
             if builtin_name || clash {
-                ui::set_status(&ui.status, &format!("A palette called \"{}\" already exists.", p.name), true);
+                ui.status.error(&format!("A palette called \"{}\" already exists.", p.name));
                 return;
             }
             if let Some(old) = &replaces {
@@ -457,7 +456,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
                     load(&ui);
                     dialog.close();
                 }
-                Err(e) => ui::set_status(&ui.status, &e, true),
+                Err(e) => ui.status.error(&e),
             }
         });
     }
@@ -488,7 +487,7 @@ fn import_dialog(ui: &Rc<Ui>) {
                 *ui.selected.borrow_mut() = p.name;
                 load(&ui);
             }
-            Err(e) => ui::set_status(&ui.status, &e, true),
+            Err(e) => ui.status.error(&e),
         }
     });
 }
@@ -510,7 +509,7 @@ fn export_dialog(ui: &Rc<Ui>) {
         let Some(path) = file.path() else { return };
         match theme::export(&p, &path) {
             Ok(()) => ui::log(ui::Event::Ok, &format!("Palette \"{}\" exported to {}", p.name, path.display())),
-            Err(e) => ui::set_status(&ui.status, &e, true),
+            Err(e) => ui.status.error(&e),
         }
     });
 }

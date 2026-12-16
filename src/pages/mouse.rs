@@ -102,7 +102,7 @@ impl Device {
 
 struct Ui {
     devices: Vec<Device>,
-    status: gtk::Label,
+    status: ui::Status,
 }
 
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
@@ -125,7 +125,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         });
     page.append(&note);
 
-    let ui = Rc::new(Ui { devices, status: ui::status_label() });
+    let ui = Rc::new(Ui { devices, status: ui::Status::new() });
     let footer = ui::footer();
     let reload = gtk::Button::with_mnemonic("_Reload");
     let defaults = gtk::Button::with_mnemonic("_Defaults");
@@ -134,14 +134,14 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     footer.append(&reload);
     footer.append(&defaults);
     footer.append(&apply);
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
 
     load(&ui);
     {
         let ui = ui.clone();
         reload.connect_clicked(move |_| {
             load(&ui);
-            ui::set_status(&ui.status, "", false);
+            ui.status.clear();
         });
     }
     {
@@ -150,7 +150,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
             for d in &ui.devices {
                 d.show(&Settings::default());
             }
-            ui::set_status(&ui.status, "Defaults shown, Apply saves them", false);
+            ui.status.info("Defaults shown, Apply saves them");
         });
     }
     {
@@ -169,11 +169,5 @@ fn load(ui: &Ui) {
 fn save(ui: &Ui) {
     let all: Vec<(&str, Settings)> = ui.devices.iter().map(|d| (d.category, d.read())).collect();
     let refs: Vec<(&str, &Settings)> = all.iter().map(|(c, s)| (*c, s)).collect();
-    match pointer::save(&refs) {
-        Ok(()) => {
-            ui::set_status(&ui.status, "", false);
-            ui::log(ui::Event::Ok, "Mouse & Touchpad applied");
-        }
-        Err(e) => ui::set_status(&ui.status, &e, true),
-    }
+    ui.status.result(pointer::save(&refs), "Mouse & Touchpad applied");
 }

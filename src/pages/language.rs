@@ -30,7 +30,7 @@ struct Ui {
     preview: gtk::Label,
     more: gtk::DropDown,
     install: gtk::Button,
-    status: gtk::Label,
+    status: ui::Status,
     logout: gtk::Button,
 }
 
@@ -48,7 +48,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         preview: gtk::Label::builder().xalign(0.0).wrap(true).selectable(true).build(),
         more: gtk::DropDown::builder().enable_search(true).build(),
         install: gtk::Button::with_label("Install…"),
-        status: ui::status_label(),
+        status: ui::Status::new(),
         logout: gtk::Button::builder().label("Log out now").visible(false).margin_start(24).css_classes(["destructive-action"]).build(),
     });
     ui.preview.add_css_class("dim-label");
@@ -81,7 +81,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     apply.add_css_class("suggested-action");
     buttons.append(&reload);
     buttons.append(&apply);
-    buttons.append(&ui.status);
+    buttons.append(ui.status.widget());
     buttons.append(&ui.logout);
 
     load(&ui);
@@ -101,10 +101,10 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
             let formats = (ui.formats.selected() as usize).checked_sub(1).and_then(|i| installed.get(i));
             match locale::save(lang, formats.map(String::as_str)) {
                 Ok(()) => {
-                    ui::set_status(&ui.status, "Saved. Log out and back in to use it everywhere.", false);
+                    ui.status.info("Saved. Log out and back in to use it everywhere.");
                     ui.logout.set_visible(true);
                 }
-                Err(e) => ui::set_status(&ui.status, &e, true),
+                Err(e) => ui.status.error(&e),
             }
         });
     }
@@ -112,16 +112,14 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         let ui = ui.clone();
         ui.install.clone().connect_clicked(move |_| {
             let Some(l) = ui.available.borrow().get(ui.more.selected() as usize).cloned() else { return };
-            if let Err(e) = ui::open_terminal(&locale::install_script(&l)) {
-                ui::set_status(&ui.status, &e, true);
-            }
+            ui.status.terminal(&locale::install_script(&l), &format!("install {}", locale::name(&l)));
         });
     }
     {
         let ui = ui.clone();
         ui.logout.clone().connect_clicked(move |_| {
             if let Err(e) = labwc::log_out() {
-                ui::set_status(&ui.status, &e, true);
+                ui.status.error(&e);
             }
         });
     }

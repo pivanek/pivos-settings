@@ -79,7 +79,7 @@ struct Ui {
     vrr: gtk::Switch,
     primary: gtk::Switch,
     problems: gtk::Label,
-    status: gtk::Label,
+    status: ui::Status,
     apply: gtk::Button,
 }
 
@@ -136,7 +136,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         vrr: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         primary: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         problems,
-        status: ui::status_label(),
+        status: ui::Status::new(),
         apply: gtk::Button::with_label("Apply"),
     });
 
@@ -176,7 +176,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     ui.apply.add_css_class("suggested-action");
     buttons.append(&reload);
     buttons.append(&ui.apply);
-    buttons.append(&ui.status);
+    buttons.append(ui.status.widget());
 
     connect(&ui, &reload);
     load(&ui);
@@ -189,17 +189,13 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     ui::with_footer(&scroll, &buttons)
 }
 
-fn set_status(ui: &Ui, text: &str, error: bool) {
-    ui::set_status(&ui.status, text, error);
-}
-
 /// Reads the outputs from the compositor; the primary flag from the saved
 /// layout, or from Xwayland when nothing is saved.
 fn load(ui: &Rc<Ui>) {
     let outputs = match displays::query() {
         Ok(o) => o,
         Err(e) => {
-            set_status(ui, &e, true);
+            ui.status.error(&e);
             Vec::new()
         }
     };
@@ -444,7 +440,7 @@ fn connect(ui: &Rc<Ui>, reload: &gtk::Button) {
 
     let u = ui.clone();
     reload.connect_clicked(move |_| {
-        set_status(&u, "", false);
+        u.status.clear();
         load(&u);
     });
     let u = ui.clone();
@@ -643,15 +639,15 @@ fn apply(ui: &Rc<Ui>) {
     // what the compositor has right now, to go back to
     let before: Vec<OutputConf> = match displays::query() {
         Ok(o) => o.iter().map(Output::to_conf).collect(),
-        Err(e) => return set_status(ui, &e, true),
+        Err(e) => return ui.status.error(&e),
     };
     if let Err(e) = displays::apply(&new, true) {
-        return set_status(ui, &format!("The compositor refused these settings: {e}"), true);
+        return ui.status.error(&format!("The compositor refused these settings: {e}"));
     }
     if let Err(e) = displays::apply(&new, false) {
-        return set_status(ui, &format!("Applying failed: {e}"), true);
+        return ui.status.error(&format!("Applying failed: {e}"));
     }
-    set_status(ui, "", false);
+    ui.status.clear();
     confirm(ui, new, before);
 }
 
@@ -710,10 +706,10 @@ fn confirm(ui: &Rc<Ui>, new: Vec<OutputConf>, before: Vec<OutputConf>) {
             } else {
                 match displays::apply(&before, false) {
                     Ok(()) => {
-                        set_status(&ui, "", false);
+                        ui.status.clear();
                         ui::log(ui::Event::Warn, "Display settings reverted");
                     }
-                    Err(e) => set_status(&ui, &format!("Reverting failed: {e}"), true),
+                    Err(e) => ui.status.error(&format!("Reverting failed: {e}")),
                 }
             }
             load(&ui);
@@ -777,6 +773,11 @@ fn keep_settings(ui: &Rc<Ui>, new: &[OutputConf]) {
                 .into(),
         );
     }
-    set_status(ui, &msgs.join(" "), error);
+    let text = msgs.join(" ");
+    if error {
+        ui.status.error(&text);
+    } else {
+        ui.status.info(&text);
+    }
 }
 

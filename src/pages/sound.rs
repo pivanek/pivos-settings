@@ -45,7 +45,7 @@ struct Ui {
     input: gtk::Box,
     apps: gtk::Box,
     cards: gtk::Box,
-    status: gtk::Label,
+    status: ui::Status,
 }
 
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
@@ -58,7 +58,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         input: gtk::Box::new(gtk::Orientation::Vertical, 8),
         apps: gtk::Box::new(gtk::Orientation::Vertical, 8),
         cards: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        status: ui::status_label(),
+        status: ui::Status::new(),
     });
     for (title, content) in [
         ("Output", &ui.output),
@@ -70,7 +70,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         inner.append(content);
         page.append(&g);
     }
-    page.append(&ui.status);
+    page.append(ui.status.widget());
 
     let refresh = {
         let ui = ui.clone();
@@ -78,7 +78,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
             let ui = ui.clone();
             ui::bg(audio::query, move |r| match r {
                 Ok(a) => show(&ui, a),
-                Err(e) => ui::set_status(&ui.status, &format!("{e} (is PipeWire running?)"), true),
+                Err(e) => ui.status.error(&format!("{e} (is PipeWire running?)")),
             });
         }
     };
@@ -106,7 +106,7 @@ fn structure(a: &Audio) -> String {
 }
 
 fn show(ui: &Rc<Ui>, a: Audio) {
-    ui::set_status(&ui.status, "", false);
+    ui.status.clear();
     let same = ui.last.borrow().as_ref().is_some_and(|l| structure(l) == structure(&a));
     if same {
         // only values changed: update sliders the user isn't moving

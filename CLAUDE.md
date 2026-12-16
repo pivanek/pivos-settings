@@ -28,7 +28,9 @@ jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček 
   (`mod.rs` vypisuje, co je ve kterém souboru): `window.rs` aplikace, okno a CSS, `sidebar.rs`
   lišta s vyhledáváním, `activity.rs` sloupec aktivity (`log`), `widgets.rs` stavebnice stránky
   (`page`, `group`, `row`, `dim`, `note`, `button`, `footer`, ...), `status.rs` stavový řádek
-  (`set_status`), `dialogs.rs` (`picker`), `tasks.rs` (`bg`, `watch`, `open_terminal`)
+  `Status` (`info`, `error`, `done`, `result`, `run` = akce mimo GUI vlákno, `terminal`),
+  `dialogs.rs` (`picker`), `tasks.rs` (`bg`, `watch`, `on_return` = okno je zase aktivní,
+  `open_terminal`)
 - `src/pages/`: stránky; `mod.rs` je jejich registr
 - `src/*.rs`: backendy bez GUI (displays, theme, net, audio, locale, labwc, defapps, packages,
   pointer = myš v rc.xml, clock = timedatectl, autostart = XDG autostart, repo = aplikace z [pivos], secrets = hesla přes oo7 a D-Bus, ...)
@@ -66,7 +68,7 @@ to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
 - Uživatelovy soubory se nepřepisují: zapisuje se do `~/.config/pivos/`, labwc
   `environment.d` a do standardních souborů jen po jednotlivých položkách.
 - Změna, která může rozbít obraz, se potvrzuje a sama se vrací.
-- Root práva jen přes `ui::open_terminal` a sudo. pacman nikdy s `--noconfirm`, názvy
+- Root práva jen přes terminál se sudo (`Status::terminal`, ten ohlásí i výsledek). pacman nikdy s `--noconfirm`, názvy
   balíčků se před vložením do skriptu kontrolují (`packages::remove_script`).
 - Hesla nikdy v argumentech příkazů (viz `net.rs`).
 

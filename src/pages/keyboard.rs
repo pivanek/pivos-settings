@@ -47,7 +47,7 @@ struct Ui {
     delay: gtk::SpinButton,
     rate: gtk::SpinButton,
     numlock: gtk::Switch,
-    status: gtk::Label,
+    status: ui::Status,
 }
 
 fn dropdown(items: &[(&str, &str)]) -> gtk::DropDown {
@@ -72,7 +72,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         delay: gtk::SpinButton::with_range(150.0, 1000.0, 10.0),
         rate: gtk::SpinButton::with_range(1.0, 60.0, 1.0),
         numlock: gtk::Switch::new(),
-        status: ui::status_label(),
+        status: ui::Status::new(),
     });
 
     let (g, inner) = ui::group("Layouts");
@@ -106,14 +106,14 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let reload = gtk::Button::with_label("Reload");
     buttons.append(&reload);
     buttons.append(&apply);
-    buttons.append(&ui.status);
+    buttons.append(ui.status.widget());
 
     load(&ui);
     {
         let ui = ui.clone();
         reload.connect_clicked(move |_| {
             load(&ui);
-            ui::set_status(&ui.status, "", false);
+            ui.status.clear();
         });
     }
     {
@@ -302,11 +302,5 @@ fn save(ui: &Rc<Ui>) {
             ])
         })
         .and_then(|()| labwc::reconfigure());
-    match result {
-        Ok(()) => {
-            ui::set_status(&ui.status, "", false);
-            ui::log(ui::Event::Ok, &format!("Keyboard applied: {}", vars[0].1));
-        }
-        Err(e) => ui::set_status(&ui.status, &e, true),
-    }
+    ui.status.result(result, &format!("Keyboard applied: {}", vars[0].1));
 }

@@ -150,11 +150,7 @@ pub(super) fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &
     // it: check again whenever the window gets the focus back
     {
         let search = search.clone();
-        win.connect_is_active_notify(move |w| {
-            if w.is_active() {
-                search.emit_by_name::<()>("search-changed", &[]);
-            }
-        });
+        super::tasks::on_return(win, move || search.emit_by_name::<()>("search-changed", &[]));
     }
 
     // Tab leaves the list (arrows walk it): every row is focusable, and focusing a row

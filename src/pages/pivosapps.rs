@@ -39,7 +39,7 @@ struct Ui {
     update_all: gtk::Button,
     check: gtk::Button,
     list: gtk::Box,
-    status: gtk::Label,
+    status: ui::Status,
     /// an action was started in a terminal: read the installed versions again afterwards
     pending: Cell<bool>,
     /// optional system components from the Arch repositories (Passwords = oo7)
@@ -87,7 +87,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         update_all: gtk::Button::builder().label("Update all…").css_classes(["suggested-action"]).visible(false).build(),
         check: gtk::Button::with_mnemonic("_Check for updates"),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
-        status: ui::status_label(),
+        status: ui::Status::new(),
         pending: Cell::new(false),
         optional: gtk::Box::new(gtk::Orientation::Vertical, 8),
         optional_installed: Cell::new(None),
@@ -113,7 +113,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let footer = ui::footer();
     footer.append(&ui.check);
     footer.append(&ui.update_all);
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
 
     {
         let ui = ui.clone();
@@ -156,8 +156,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     }
     {
         let ui = ui.clone();
-        win.connect_is_active_notify(move |w| {
-            if w.is_active() && ui.pending.replace(false) {
+        ui::on_return(win, move || {
+            if ui.pending.replace(false) {
                 let optional_changed = fill_optional(&ui);
                 reread(&ui, optional_changed);
             }
@@ -166,14 +166,15 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     ui::with_footer(&scroll, &footer)
 }
 
+/// Opens a terminal to `what`; None: there is no safe way (no checksums, a bad server).
 fn run(ui: &Ui, script: Option<String>, what: &str) {
-    let result = script.ok_or_else(|| format!("Cannot {what}: the list has no checksums or a bad server")).and_then(|s| ui::open_terminal(&s));
-    match result {
-        Ok(()) => {
-            ui.pending.set(true);
-            ui::set_status(&ui.status, &format!("Opened a terminal to {what}"), false);
+    match script {
+        Some(s) => {
+            if ui.status.terminal(&s, what) {
+                ui.pending.set(true);
+            }
         }
-        Err(e) => ui::set_status(&ui.status, &e, true),
+        None => ui.status.error(&format!("Cannot {what}: the list has no checksums or a bad server")),
     }
 }
 
@@ -184,7 +185,7 @@ fn fetch(ui: &Rc<Ui>) {
     // a button that is made insensitive loses the keyboard focus: give it back afterwards
     let focused = ui.check.has_focus();
     ui.check.set_sensitive(false);
-    ui::set_status(&ui.status, "Checking…", false);
+    ui.status.info("Checking…");
     let ui = ui.clone();
     ui::bg(repo::fetch, move |r| {
         ui.fetching.set(false);
@@ -202,13 +203,13 @@ fn fetch(ui: &Rc<Ui>) {
                     _ => format!("{n} updates available"),
                 };
                 show(&ui, s);
-                ui::set_status(&ui.status, &text, false);
+                ui.status.info(&text);
             }
             Err(e) => {
                 if ui.shown.borrow().is_none() {
                     ui.summary.set_text("The list of apps could not be downloaded.");
                 }
-                ui::set_status(&ui.status, &e, true);
+                ui.status.error(&e);
             }
         }
     });
@@ -225,13 +226,7 @@ fn reread(ui: &Rc<Ui>, optional_changed: bool) {
         if let Some(b) = before {
             let changed = s.apps.iter().filter(|a| b.apps.iter().any(|o| o.name == a.name && o.installed != a.installed)).count();
             let same_repo = s.configured == b.configured && s.moved == b.moved;
-            let done = changed > 0 || !same_repo || optional_changed;
-            let text = if done {
-                "Done"
-            } else {
-                "Nothing changed: the terminal was closed, pacman was stopped or sudo refused"
-            };
-            ui::set_status(&ui.status, text, !done);
+            ui.status.terminal_done(changed > 0 || !same_repo || optional_changed);
         }
         show(&ui, s);
     });

@@ -5,7 +5,8 @@
 //! Reading and changing go over the session bus with the standard Secret Service API.
 //! Secrets travel in a "plain" session: the session bus is private to this user, and
 //! the daemon decrypts them for any client of the bus anyway.
-//! Installing and removing need root: scripts for ui::open_terminal (sudo, pacman asks).
+//! Installing and removing need root: scripts for a terminal (ui::Status::terminal; sudo,
+//! pacman asks).
 
 use gtk::gio;
 use gtk::glib::{self, prelude::*, Variant, VariantTy};

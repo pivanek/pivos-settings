@@ -28,13 +28,12 @@ struct Ui {
     win: gtk::ApplicationWindow,
     last: RefCell<Option<Net>>,
     updating: Cell<bool>,
-    busy: Cell<bool>,
     devices: gtk::Box,
     wifi_group: gtk::Box,
     wifi_switch: gtk::Switch,
     networks: gtk::Box,
     vpns: gtk::Box,
-    status: gtk::Label,
+    status: ui::Status,
 }
 
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
@@ -43,15 +42,14 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         win: win.clone(),
         last: RefCell::new(None),
         updating: Cell::new(false),
-        busy: Cell::new(false),
         devices: gtk::Box::new(gtk::Orientation::Vertical, 6),
         wifi_group: gtk::Box::new(gtk::Orientation::Vertical, 0),
         wifi_switch: gtk::Switch::new(),
         networks: gtk::Box::new(gtk::Orientation::Vertical, 4),
         vpns: gtk::Box::new(gtk::Orientation::Vertical, 6),
-        status: ui::status_label(),
+        status: ui::Status::new(),
     });
-    page.append(&ui.status);
+    page.append(ui.status.widget());
 
     let (g, inner) = ui::group("Connections");
     inner.append(&ui.devices);
@@ -116,9 +114,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     {
         let u = ui.clone();
         advanced.connect_clicked(move |_| {
-            if let Err(e) = ui::open_terminal("nmtui") {
-                ui::set_status(&u.status, &e, true);
-            }
+            u.status.terminal("nmtui", "change the network settings (nmtui)");
         });
     }
     scroll.upcast()
@@ -128,29 +124,15 @@ fn refresh(ui: &Rc<Ui>) {
     let ui = ui.clone();
     ui::bg(net::query, move |r| match r {
         Ok(n) => show(&ui, n),
-        Err(e) => ui::set_status(&ui.status, &format!("{e} (is NetworkManager running?)"), true),
+        Err(e) => ui.status.error(&format!("{e} (is NetworkManager running?)")),
     });
 }
 
-/// Runs a NetworkManager action off the GUI thread, then refreshes.
+/// Runs a NetworkManager action off the GUI thread ("Turning WiFi on…"), then refreshes.
 fn action(ui: &Rc<Ui>, doing: &str, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
-    if ui.busy.replace(true) {
-        return;
-    }
-    ui::set_status(&ui.status, doing, false);
-    let doing = doing.to_string();
+    let done = format!("{}: done", doing.trim_end_matches('…'));
     let u = ui.clone();
-    ui::bg(f, move |r| {
-        u.busy.set(false);
-        match r {
-            Ok(()) => {
-                ui::set_status(&u.status, "", false);
-                ui::log(ui::Event::Ok, &format!("{}: done", doing.trim_end_matches('…')));
-            }
-            Err(e) => ui::set_status(&u.status, &e, true),
-        }
-        refresh(&u);
-    });
+    ui.status.run(doing, &done, f, move || refresh(&u));
 }
 
 fn show(ui: &Rc<Ui>, n: Net) {
@@ -315,10 +297,8 @@ fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
                     let ssid = wifi.ssid.clone();
                     action(&u, &format!("Connecting to {ssid}…"), move || net::join_open(&ssid));
                 }
-                Security::Unsupported => ui::set_status(
-                    &u.status,
+                Security::Unsupported => u.status.error(
                     "This network needs enterprise login (802.1X) or WEP: use Advanced settings (nmtui).",
-                    true,
                 ),
                 _ => join_dialog(&u, Some(wifi.clone())),
             }
@@ -398,7 +378,7 @@ fn join_dialog(ui: &Rc<Ui>, network: Option<net::Wifi>) {
                 return;
             }
             if sec != Security::Open && pw.len() < 8 {
-                ui::set_status(&u.status, "A WPA password has at least 8 characters.", true);
+                u.status.error("A WPA password has at least 8 characters.");
                 return;
             }
             dialog.close();
@@ -425,11 +405,11 @@ fn import_vpn(ui: &Rc<Ui>) {
         let Ok(file) = r else { return };
         let Some(path) = file.path().map(|p| p.to_string_lossy().into_owned()) else { return };
         let uu = u.clone();
-        ui::set_status(&u.status, "Importing…", false);
+        u.status.info("Importing…");
         ui::bg(move || net::import_vpn(&path), move |r| {
             match r {
-                Ok(msg) => ui::set_status(&uu.status, &msg, false),
-                Err(e) => ui::set_status(&uu.status, &e, true),
+                Ok(msg) => uu.status.info(&msg),
+                Err(e) => uu.status.error(&e),
             }
             refresh(&uu);
         });

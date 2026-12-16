@@ -39,7 +39,7 @@ struct Ui {
     chosen: RefCell<String>,
     ntp: gtk::Switch,
     local_rtc: gtk::Switch,
-    status: gtk::Label,
+    status: ui::Status,
     /// changes started in a terminal: read again when the window is used next, and say
     /// whether they happened
     pending: RefCell<Option<State>>,
@@ -57,7 +57,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         chosen: RefCell::new(String::new()),
         ntp: gtk::Switch::new(),
         local_rtc: gtk::Switch::new(),
-        status: ui::status_label(),
+        status: ui::Status::new(),
         pending: RefCell::new(None),
     });
 
@@ -83,7 +83,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     apply.add_css_class("suggested-action");
     footer.append(&reload);
     footer.append(&apply);
-    footer.append(&ui.status);
+    footer.append(ui.status.widget());
 
     // the clock ticks only while the page is shown
     {
@@ -120,8 +120,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     }
     {
         let ui = ui.clone();
-        win.connect_is_active_notify(move |w| {
-            if w.is_active() && ui.pending.borrow().is_some() {
+        ui::on_return(win, move || {
+            if ui.pending.borrow().is_some() {
                 load(&ui);
             }
         });
@@ -150,14 +150,12 @@ fn load(ui: &Rc<Ui>) {
             ui.ntp.set_sensitive(s.can_ntp);
             ui.local_rtc.set_active(s.local_rtc);
             if let Some(wanted) = ui.pending.borrow_mut().take() {
-                let done = s.timezone == wanted.timezone && s.ntp == wanted.ntp && s.local_rtc == wanted.local_rtc;
-                let text = if done { "Changed" } else { "Not changed: the terminal was closed or sudo refused" };
-                ui::set_status(&ui.status, text, !done);
+                ui.status.terminal_done(s.timezone == wanted.timezone && s.ntp == wanted.ntp && s.local_rtc == wanted.local_rtc);
             }
             *ui.state.borrow_mut() = s;
             tick(&ui);
         }
-        Err(e) => ui::set_status(&ui.status, &e, true),
+        Err(e) => ui.status.error(&e),
     });
 }
 
@@ -174,15 +172,11 @@ fn apply_changes(ui: &Rc<Ui>) {
     }
     let Some(script) = clock::script(&old, &new, &ui.zones.borrow()) else {
         ui.pending.replace(None);
-        ui::set_status(&ui.status, "Nothing changed", false);
+        ui.status.info("Nothing changed");
         return;
     };
-    match ui::open_terminal(&script) {
-        Ok(()) => {
-            ui.pending.replace(Some(new));
-            ui::set_status(&ui.status, "Opened a terminal to change the date and time settings", false);
-        }
-        Err(e) => ui::set_status(&ui.status, &e, true),
+    if ui.status.terminal(&script, "change the date and time settings") {
+        ui.pending.replace(Some(new));
     }
 }
 
