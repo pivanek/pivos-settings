@@ -137,7 +137,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         primary: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         problems,
         status: ui::Status::new(),
-        apply: gtk::Button::with_label("Apply"),
+        apply: ui::styled_button("_Apply", ui::ButtonKind::Suggested),
     });
 
     // ---- form ----
@@ -173,7 +173,6 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
 
     let buttons = ui::footer();
     let reload = gtk::Button::with_label("Reload");
-    ui.apply.add_css_class("suggested-action");
     buttons.append(&reload);
     buttons.append(&ui.apply);
     buttons.append(ui.status.widget());

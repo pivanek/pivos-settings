@@ -3,6 +3,8 @@
 
 use gtk::prelude::*;
 
+use super::activity::Event;
+
 /// Standard scrolled page with margins; returns (scroller, content box, header). The page
 /// returns the scroller; tools such as Refresh go in the header (see `page_header`).
 pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box, gtk::Box) {
@@ -147,11 +149,33 @@ pub fn dim(text: &str) -> gtk::Label {
     l
 }
 
-/// A small dimmed note under a group: where a setting is saved, what a choice means.
+/// Small dimmed text: a note under a group (where a setting is saved, what a choice
+/// means) or a line under the name of a list item (description, version, state).
 pub fn note(text: &str) -> gtk::Label {
     let l = dim(text);
     l.add_css_class("caption");
     l
+}
+
+/// The texts of an item in a list (an app, a package, a password): `title`, and under
+/// it small dimmed lines (`note`). The box takes the free width, so the item's buttons
+/// stay on the right; a line with its own look can be appended to it.
+pub fn item_texts(title: &str, lines: &[&str]) -> gtk::Box {
+    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
+    texts.append(&gtk::Label::builder().label(title).xalign(0.0).wrap(true).build());
+    for line in lines {
+        texts.append(&note(line));
+    }
+    texts
+}
+
+/// A small round dot in the colour of `kind`, like those in the activity column: the
+/// state of a connection or of a protection.
+pub fn dot(kind: Event) -> gtk::Box {
+    let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
+    dot.add_css_class("dot");
+    dot.add_css_class(kind.css_class());
+    dot
 }
 
 /// An empty value label for the right side of a row (figures and names read as data).
@@ -184,13 +208,23 @@ pub fn button(title: &str, btn_kind: ButtonKind, on_click: impl Fn(&gtk::Button)
     b
 }
 
-/// A button with `title` in the colour of its kind, not connected yet.
-pub(super) fn styled_button(title: &str, kind: ButtonKind) -> gtk::Button {
-    let b = gtk::Button::with_label(title);
+/// A button with `title` in the colour of its kind, not connected yet. An underscore
+/// marks the Alt key: "_Apply" is Alt+A.
+pub fn styled_button(title: &str, kind: ButtonKind) -> gtk::Button {
+    let b = gtk::Button::with_mnemonic(title);
     match kind {
         ButtonKind::Normal => {}
         ButtonKind::Suggested => b.add_css_class("suggested-action"),
         ButtonKind::Destructive => b.add_css_class("destructive-action"),
     }
+    b
+}
+
+/// A flat button with a symbolic icon (Move up, Remove); `tooltip` says what it does.
+pub fn icon_button(icon: &str, tooltip: &str) -> gtk::Button {
+    let b = gtk::Button::from_icon_name(icon);
+    b.set_tooltip_text(Some(tooltip));
+    b.add_css_class("flat");
+    b.set_valign(gtk::Align::Center);
     b
 }

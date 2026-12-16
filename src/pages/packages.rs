@@ -334,13 +334,12 @@ fn show_list(ui: &Rc<Ui>) {
 
 fn package_row(ui: &Rc<Ui>, p: &Package) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
-    texts.append(&gtk::Label::builder().label(&p.name).xalign(0.0).build());
     let blocked = packages::blocked(p);
-    let desc = ui::dim(&p.description);
+    // one line per package: a long description ends with "…"
+    let texts = ui::item_texts(&p.name, &[]);
+    let desc = ui::note(&p.description);
     desc.set_wrap(false);
     desc.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    desc.add_css_class("caption");
     texts.append(&desc);
     let size = ui::value();
     size.set_text(&size_text(p.bytes));
@@ -352,14 +351,13 @@ fn package_row(ui: &Rc<Ui>, p: &Package) -> gtk::Box {
     match blocked {
         // the reason is written out: a tooltip does not show on a disabled button
         Some(why) => {
-            let l = ui::dim(&why);
+            let l = ui::note(&why);
             l.set_wrap(false);
             l.set_ellipsize(gtk::pango::EllipsizeMode::End);
             l.set_tooltip_text(Some(&why));
             l.set_max_width_chars(18);
             l.set_hexpand(true);
             l.set_xalign(1.0);
-            l.add_css_class("caption");
             end.append(&l);
         }
         None => {

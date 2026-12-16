@@ -144,23 +144,14 @@ fn entry_icon(e: &Entry) -> gtk::Image {
 
 /// The name, and under it the description and who added the entry.
 fn entry_text(e: &Entry) -> gtk::Box {
-    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    text.set_hexpand(true);
-    text.append(&gtk::Label::builder().label(&e.name).xalign(0.0).build());
     let from = if e.system { "from a package" } else { "added by you or the app" };
     let sub = if e.comment.is_empty() { from.to_string() } else { format!("{} · {from}", e.comment) };
-    let sub = ui::dim(&sub);
-    sub.add_css_class("caption");
-    text.append(&sub);
-    text
+    ui::item_texts(&e.name, &[&sub])
 }
 
 /// Removes your own entry from ~/.config/autostart.
 fn remove_button(ui: &Rc<Ui>, e: &Entry) -> gtk::Button {
-    let remove = gtk::Button::from_icon_name("user-trash-symbolic");
-    remove.set_tooltip_text(Some("Remove from startup"));
-    remove.add_css_class("flat");
-    remove.set_valign(gtk::Align::Center);
+    let remove = ui::icon_button("user-trash-symbolic", "Remove from startup");
     let (ui, e) = (ui.clone(), e.clone());
     remove.connect_clicked(move |_| match autostart::remove(&e) {
         Ok(()) => {

@@ -22,6 +22,7 @@ pub use dialogs::{open_file, picker, save_file, search_dialog, Dialog, FileKind}
 pub use status::Status;
 pub use tasks::{bg, on_return, watch};
 pub use widgets::{
-    button, clear, dim, footer, group, note, notice, page, page_header, row, table, value, with_footer, ButtonKind,
+    button, clear, dim, dot, footer, group, icon_button, item_texts, note, notice, page, page_header, row,
+    styled_button, table, value, with_footer, ButtonKind,
 };
 pub use window::{reload_theme, run};

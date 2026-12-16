@@ -4,12 +4,30 @@
 use gtk::glib;
 use gtk::prelude::*;
 
+/// How a line in the activity column went, shown by the colour of its dot (also used
+/// for other states with a dot, see `ui::dot`).
 #[derive(Clone, Copy)]
 pub enum Event {
+    /// green: done
     Ok,
+    /// blue: for information
     Info,
+    /// orange: done, but worth a look
     Warn,
+    /// red: failed
     Error,
+}
+
+impl Event {
+    /// The style class of its colour (style.css: `.dot.ok`, ...).
+    pub(super) fn css_class(self) -> &'static str {
+        match self {
+            Event::Ok => "ok",
+            Event::Info => "info",
+            Event::Warn => "warn",
+            Event::Error => "error",
+        }
+    }
 }
 
 thread_local! {
@@ -63,14 +81,10 @@ pub fn log(kind: Event, text: &str) {
             .margin_start(16)
             .margin_end(16)
             .build();
-        let dot = gtk::Box::builder().valign(gtk::Align::Start).margin_top(6).build();
-        dot.add_css_class("dot");
-        dot.add_css_class(match kind {
-            Event::Ok => "ok",
-            Event::Info => "info",
-            Event::Warn => "warn",
-            Event::Error => "error",
-        });
+        let dot = super::widgets::dot(kind);
+        // next to the first line of a message that may wrap
+        dot.set_valign(gtk::Align::Start);
+        dot.set_margin_top(6);
         let texts = gtk::Box::new(gtk::Orientation::Vertical, 2);
         let msg = gtk::Label::builder()
             .label(text)

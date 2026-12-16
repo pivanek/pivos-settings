@@ -129,8 +129,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let footer = ui::footer();
     let reload = gtk::Button::with_mnemonic("_Reload");
     let defaults = gtk::Button::with_mnemonic("_Defaults");
-    let apply = gtk::Button::with_mnemonic("_Apply");
-    apply.add_css_class("suggested-action");
+    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
     footer.append(&reload);
     footer.append(&defaults);
     footer.append(&apply);

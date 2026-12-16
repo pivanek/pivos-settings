@@ -156,10 +156,13 @@ fn show(ui: &Rc<Ui>, n: Net) {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         row.append(&gtk::Label::builder().label(format!("{kind} ({})", d.name)).xalign(0.0).build());
         let connected = d.state.starts_with("connected");
-        let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
-        dot.add_css_class("dot");
-        dot.add_css_class(if connected { "ok" } else if d.state.contains("unavailable") { "error" } else { "warn" });
-        row.append(&dot);
+        row.append(&ui::dot(if connected {
+            ui::Event::Ok
+        } else if d.state.contains("unavailable") {
+            ui::Event::Error
+        } else {
+            ui::Event::Warn
+        }));
         let state = gtk::Label::builder().label(&d.state).xalign(0.0).build();
         state.add_css_class("mono");
         state.add_css_class(if connected { "ok-text" } else { "warning-text" });
@@ -173,8 +176,7 @@ fn show(ui: &Rc<Ui>, n: Net) {
         conn.add_css_class("dim-label");
         row.append(&conn);
         if d.state.starts_with("connected") && d.kind != "wireguard" && d.kind != "tun" {
-            let b = gtk::Button::with_label("Disconnect");
-            b.add_css_class("destructive-action");
+            let b = ui::styled_button("Disconnect", ui::ButtonKind::Destructive);
             let u = ui.clone();
             let dev = d.name.clone();
             b.connect_clicked(move |_| {
@@ -219,8 +221,7 @@ fn show(ui: &Rc<Ui>, n: Net) {
         });
         let kind = if c.kind == "wireguard" { "WireGuard" } else { "VPN" };
         let row = ui::row(&format!("{} ({kind})", c.name), &sw);
-        let forget = gtk::Button::with_label("Remove");
-        forget.add_css_class("destructive-action");
+        let forget = ui::styled_button("Remove", ui::ButtonKind::Destructive);
         let u = ui.clone();
         let uuid = c.uuid.clone();
         forget.connect_clicked(move |_| {
@@ -270,8 +271,7 @@ fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
 
     let saved = n.saved(&w.ssid).cloned();
     if let Some(c) = &saved {
-        let forget = gtk::Button::with_label("Forget");
-        forget.add_css_class("destructive-action");
+        let forget = ui::styled_button("Forget", ui::ButtonKind::Destructive);
         let u = ui.clone();
         let uuid = c.uuid.clone();
         forget.connect_clicked(move |_| {

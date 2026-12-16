@@ -79,12 +79,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&state_row);
     inner.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     inner.append(&ui::row("Keyring password", &ui.change));
-    let note = ui::dim(
+    inner.append(&ui::note(
         "The same as your login password, so the login can unlock it. Changing the login \
          password (passwd) changes this one too; change it here only when they no longer match.",
-    );
-    note.add_css_class("caption");
-    inner.append(&note);
+    ));
     page.append(&g);
 
     let (g, inner) = ui::group("Stored passwords");
@@ -229,11 +227,7 @@ fn show(ui: &Rc<Ui>, s: State) {
     ui::clear(&ui.protection);
     let line = |ok: bool, text: &str| {
         let b = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        // the status dot of the activity column (an icon here rendered as a blank tile)
-        let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
-        dot.add_css_class("dot");
-        dot.add_css_class(if ok { "ok" } else { "warn" });
-        b.append(&dot);
+        b.append(&ui::dot(if ok { ui::Event::Ok } else { ui::Event::Warn }));
         let l = gtk::Label::builder().label(text).xalign(0.0).wrap(true).hexpand(true).build();
         if !ok {
             l.add_css_class("error-text");
@@ -287,18 +281,14 @@ fn fill_list(ui: &Rc<Ui>, s: &State) {
 fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
     let title = if item.label.is_empty() { "(no name)" } else { item.label.as_str() };
-    texts.append(&gtk::Label::builder().label(title).xalign(0.0).wrap(true).build());
     let mut meta = item.app();
     if item.modified > 0 {
         if let Some(d) = glib::DateTime::from_unix_local(item.modified as i64).ok().and_then(|d| d.format("%Y-%m-%d").ok()) {
             meta = if meta.is_empty() { format!("changed {d}") } else { format!("{meta} · changed {d}") };
         }
     }
-    let m = ui::dim(&meta);
-    m.add_css_class("caption");
-    texts.append(&m);
+    let texts = ui::item_texts(title, &[&meta]);
     // the attributes the app stored it with (user name, server, ...): what tells items apart
     let attrs: Vec<String> = item
         .attributes
@@ -307,8 +297,7 @@ fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
     if !attrs.is_empty() {
-        let a = ui::dim(&attrs.join("  "));
-        a.add_css_class("caption");
+        let a = ui::note(&attrs.join("  "));
         a.add_css_class("mono");
         a.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         texts.append(&a);

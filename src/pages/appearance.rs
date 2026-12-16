@@ -55,7 +55,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
             .max_children_per_line(4)
             .build(),
         edit: gtk::Button::with_label("Edit…"),
-        delete: gtk::Button::with_label("Delete"),
+        delete: ui::styled_button("Delete", ui::ButtonKind::Destructive),
         status: ui::Status::new(),
         hint: gtk::Label::builder().xalign(0.0).wrap(true).build(),
     });
@@ -75,15 +75,13 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     export.set_tooltip_text(Some("Save the selected palette as a .json file to share it"));
     tools.append(&import);
     tools.append(&export);
-    ui.delete.add_css_class("destructive-action");
     ui.delete.set_margin_start(24);
     tools.append(&ui.delete);
     inner.append(&tools);
     page.append(&g);
 
     let footer = ui::footer();
-    let apply = gtk::Button::with_label("Apply");
-    apply.add_css_class("suggested-action");
+    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
     footer.append(&apply);
     footer.append(ui.status.widget());
 

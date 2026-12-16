@@ -97,12 +97,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&ui.summary);
     inner.append(&ui.list);
     page.append(&g);
-    let note = ui::dim(
+    page.append(&ui::note(
         "Installing or updating an app updates the whole system too: Arch does not support \
          updating only a part of it.",
-    );
-    note.add_css_class("caption");
-    page.append(&note);
+    ));
 
     let (g, inner) = ui::group("Optional components");
     inner.append(&ui::dim("Parts of the system PivOS leaves out to save memory and downloads. Each adds its page to Settings."));
@@ -265,26 +263,18 @@ fn show(ui: &Rc<Ui>, s: State) {
 
 fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
-    texts.append(&gtk::Label::builder().label(&a.name).xalign(0.0).build());
-    let desc = ui::dim(&a.description);
-    desc.add_css_class("caption");
-    texts.append(&desc);
     let version = match (&a.installed, &a.elsewhere) {
         (None, Some(p)) => format!("{} available · not a package: {p} is installed", a.version),
         (None, None) => format!("{} · {}", a.version, size_text(a.bytes)),
         (Some(v), _) if a.has_update() => format!("Installed {v} · {} available", a.version),
         (Some(v), _) => format!("Installed {v}"),
     };
-    let v = ui::dim(&version);
-    v.add_css_class("caption");
-    texts.append(&v);
-    b.append(&texts);
+    b.append(&ui::item_texts(&a.name, &[&a.description, &version]));
 
     let buttons = gtk::Box::builder().spacing(8).valign(gtk::Align::Center).build();
     let ui2 = ui.clone();
     let install = |label: &str, what: String| {
-        let btn = gtk::Button::with_label(label);
+        let btn = ui::styled_button(label, ui::ButtonKind::Suggested);
         let script = repo::install_script(&[a], s.pacman_knows(), &s.server);
         let ui = ui2.clone();
         btn.connect_clicked(move |_| run(&ui, script.clone(), &what));
@@ -294,15 +284,11 @@ fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
         // a second copy as a package would only hide one of them in the PATH
         None if a.elsewhere.is_some() => {}
         None => {
-            let btn = install("Install…", format!("install {}", a.name));
-            btn.add_css_class("suggested-action");
-            buttons.append(&btn);
+            buttons.append(&install("Install…", format!("install {}", a.name)));
         }
         Some(_) => {
             if a.has_update() {
-                let btn = install("Update…", format!("update {}", a.name));
-                btn.add_css_class("suggested-action");
-                buttons.append(&btn);
+                buttons.append(&install("Update…", format!("update {}", a.name)));
             }
             // not the app the user is in
             if a.name != "pivos-settings" {
@@ -325,23 +311,21 @@ fn fill_optional(ui: &Rc<Ui>) -> bool {
     let installed = secrets::installed();
     let changed = ui.optional_installed.replace(Some(installed)).is_some_and(|before| before != installed);
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let texts = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).hexpand(true).build();
-    texts.append(&gtk::Label::builder().label("Passwords").xalign(0.0).build());
-    let desc = ui::dim(
-        "A password store for apps (oo7, about 24 MB, 8 MB of RAM while logged in): browsers, \
-         VS Code and git keep passwords and tokens in it, encrypted with your login password \
-         and unlocked when you log in. Adds the Passwords page.",
-    );
-    desc.add_css_class("caption");
-    texts.append(&desc);
-    let state = ui::dim(if installed { "Installed" } else { "Not installed" });
-    state.add_css_class("caption");
-    texts.append(&state);
-    b.append(&texts);
-    let btn = gtk::Button::builder().label(if installed { "Remove…" } else { "Install…" }).valign(gtk::Align::Center).build();
-    if !installed {
-        btn.add_css_class("suggested-action");
-    }
+    b.append(&ui::item_texts(
+        "Passwords",
+        &[
+            "A password store for apps (oo7, about 24 MB, 8 MB of RAM while logged in): browsers, \
+             VS Code and git keep passwords and tokens in it, encrypted with your login password \
+             and unlocked when you log in. Adds the Passwords page.",
+            if installed { "Installed" } else { "Not installed" },
+        ],
+    ));
+    let btn = if installed {
+        ui::styled_button("Remove…", ui::ButtonKind::Normal)
+    } else {
+        ui::styled_button("Install…", ui::ButtonKind::Suggested)
+    };
+    btn.set_valign(gtk::Align::Center);
     {
         let ui = ui.clone();
         btn.connect_clicked(move |_| {

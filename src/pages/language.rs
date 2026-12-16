@@ -77,8 +77,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
 
     let buttons = ui::footer();
     let reload = gtk::Button::with_label("Reload");
-    let apply = gtk::Button::with_label("Apply");
-    apply.add_css_class("suggested-action");
+    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
     buttons.append(&reload);
     buttons.append(&apply);
     buttons.append(ui.status.widget());

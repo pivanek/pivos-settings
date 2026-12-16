@@ -27,7 +27,8 @@ jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček 
 - `src/ui/`: GUI kolem stránek a jejich společné prvky; stránky volají všechno jako `ui::jméno`
   (`mod.rs` vypisuje, co je ve kterém souboru): `window.rs` aplikace, okno a CSS, `sidebar.rs`
   lišta s vyhledáváním, `activity.rs` sloupec aktivity (`log`), `widgets.rs` stavebnice stránky
-  (`page`, `group`, `row`, `dim`, `note`, `button`, `footer`, ...), `status.rs` stavový řádek
+  (`page`, `group`, `row`, `dim`, `note`, `item_texts`, `dot`, `button`, `styled_button`,
+  `icon_button`, `footer`, ...), `status.rs` stavový řádek
   `Status` (`info`, `error`, `done`, `result`, `run` = akce mimo GUI vlákno, `terminal`),
   `dialogs.rs` dialogy (`Dialog` = formulář s chybovým řádkem a tlačítky, `picker` a
   `search_dialog` = seznam s hledáním, `open_file`/`save_file`), `tasks.rs` (`bg`, `watch`,

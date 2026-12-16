@@ -101,8 +101,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&g);
 
     let buttons = ui::footer();
-    let apply = gtk::Button::with_label("Apply");
-    apply.add_css_class("suggested-action");
+    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
     let reload = gtk::Button::with_label("Reload");
     buttons.append(&reload);
     buttons.append(&apply);
@@ -181,10 +180,8 @@ fn fill_list(ui: &Rc<Ui>) {
             .build();
         row.append(&name);
         let btn = |icon: &str, tip: &str, enabled: bool| {
-            let b = gtk::Button::from_icon_name(icon);
-            b.set_tooltip_text(Some(tip));
+            let b = ui::icon_button(icon, tip);
             b.set_sensitive(enabled);
-            b.add_css_class("flat");
             row.append(&b);
             b
         };
