@@ -193,7 +193,6 @@ pub(super) fn sidebar(win: &gtk::ApplicationWindow, stack: &gtk::Stack, pages: &
 
     let b = gtk::Box::builder().orientation(gtk::Orientation::Vertical).width_request(216).build();
     b.add_css_class("rail");
-    b.append(&brand());
     b.append(&search);
     b.append(&list);
     b.append(&empty);
@@ -259,29 +258,4 @@ fn computer_card(sub: &gtk::Label) -> gtk::ListBoxRow {
     row.add_css_class("computer-card");
     row.set_tooltip_text(Some("About this computer"));
     row
-}
-
-/// The app icon (a gear with a beer mug), rendered from org.pivos.Settings.svg at twice
-/// the shown size. GTK decodes PNG itself; for SVG it starts a sandboxed helper (5 MB).
-const ICON_PNG: &[u8] = include_bytes!("../../data/org.pivos.Settings-56.png");
-
-/// Icon and name at the top of the rail.
-fn brand() -> gtk::Box {
-    let b = gtk::Box::builder()
-        .spacing(10)
-        .margin_top(14)
-        .margin_bottom(6)
-        .margin_start(12)
-        .margin_end(8)
-        .build();
-    // from the embedded file, so it shows without an installed icon theme entry
-    if let Ok(texture) = gtk::gdk::Texture::from_bytes(&glib::Bytes::from_static(ICON_PNG)) {
-        let img = gtk::Image::from_paintable(Some(&texture));
-        img.set_pixel_size(28);
-        b.append(&img);
-    }
-    let name = gtk::Label::builder().label("PivOS Settings").xalign(0.0).build();
-    name.add_css_class("brand");
-    b.append(&name);
-    b
 }

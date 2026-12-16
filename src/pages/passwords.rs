@@ -417,51 +417,16 @@ fn copy_secret(ui: &Rc<Ui>, text: String) {
     });
 }
 
-fn dialog(ui: &Ui, title: &str) -> (gtk::Window, gtk::Box) {
-    let d = gtk::Window::builder()
-        .title(title)
-        .transient_for(&ui.win)
-        .modal(true)
-        .resizable(false)
-        .default_width(400)
-        .build();
-    let b = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(16)
-        .margin_bottom(16)
-        .margin_start(16)
-        .margin_end(16)
-        .build();
-    d.set_child(Some(&b));
-    (d, b)
-}
-
 fn password_entry(placeholder: &str) -> gtk::PasswordEntry {
     gtk::PasswordEntry::builder().show_peek_icon(true).placeholder_text(placeholder).activates_default(true).build()
 }
 
-/// Cancel and the action button at the bottom of a dialog; the action is the default.
-fn dialog_buttons(d: &gtk::Window, b: &gtk::Box, label: &str, destructive: bool) -> gtk::Button {
-    let buttons = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
-    let cancel = gtk::Button::with_label("Cancel");
-    let ok = gtk::Button::with_label(label);
-    ok.add_css_class(if destructive { "destructive-action" } else { "suggested-action" });
-    buttons.append(&cancel);
-    buttons.append(&ok);
-    b.append(&buttons);
-    d.set_default_widget(Some(&ok));
-    let d2 = d.clone();
-    cancel.connect_clicked(move |_| d2.close());
-    ok
-}
-
 fn unlock_dialog(ui: &Rc<Ui>, collection: String) {
-    let (d, b) = dialog(ui, "Unlock passwords");
-    b.append(&ui::dim("Type the keyring password: your login password, unless it was changed here."));
+    let d = ui::Dialog::new(&ui.win, "Unlock passwords", 400);
+    d.append(&ui::dim("Type the keyring password: your login password, unless it was changed here."));
     let pw = password_entry("Password");
-    b.append(&pw);
-    let ok = dialog_buttons(&d, &b, "Unlock", false);
+    d.append(&pw);
+    let ok = d.buttons("Cancel", "Unlock", ui::ButtonKind::Suggested);
     {
         let (ui, d, pw) = (ui.clone(), d.clone(), pw.clone());
         ok.connect_clicked(move |_| {
@@ -480,21 +445,18 @@ fn unlock_dialog(ui: &Rc<Ui>, collection: String) {
 }
 
 fn change_dialog(ui: &Rc<Ui>, collection: String) {
-    let (d, b) = dialog(ui, "Change the keyring password");
-    b.append(&ui::dim(
+    let d = ui::Dialog::new(&ui.win, "Change the keyring password", 400);
+    d.append(&ui::dim(
         "If it differs from your login password, the login can no longer unlock the \
          passwords and you unlock them here after every login.",
     ));
     let old = password_entry("Current keyring password");
     let new = password_entry("New password");
     let again = password_entry("New password again");
-    b.append(&old);
-    b.append(&new);
-    b.append(&again);
-    let error = gtk::Label::builder().xalign(0.0).wrap(true).visible(false).build();
-    error.add_css_class("error-text");
-    b.append(&error);
-    let ok = dialog_buttons(&d, &b, "Change", false);
+    d.append(&old);
+    d.append(&new);
+    d.append(&again);
+    let ok = d.buttons("Cancel", "Change", ui::ButtonKind::Suggested);
     {
         let (ui, d, old) = (ui.clone(), d.clone(), old.clone());
         ok.connect_clicked(move |_| {
@@ -508,8 +470,7 @@ fn change_dialog(ui: &Rc<Ui>, collection: String) {
             };
             secrets::wipe(a);
             if let Some(p) = problem {
-                error.set_text(p);
-                error.set_visible(true);
+                d.error(p);
                 secrets::wipe(o);
                 secrets::wipe(n);
                 return;
@@ -527,12 +488,12 @@ fn change_dialog(ui: &Rc<Ui>, collection: String) {
 }
 
 fn confirm_delete(ui: &Rc<Ui>, item: &Item) {
-    let (d, b) = dialog(ui, "Delete password");
+    let d = ui::Dialog::new(&ui.win, "Delete password", 400);
     let app = item.app();
     let what = if app.is_empty() { item.label.clone() } else { format!("{} ({app})", item.label) };
-    b.append(&gtk::Label::builder().label(format!("Delete {what}?")).xalign(0.0).wrap(true).build());
-    b.append(&ui::dim("The app that stored it asks for the password again next time. This cannot be undone."));
-    let ok = dialog_buttons(&d, &b, "Delete", true);
+    d.append(&gtk::Label::builder().label(format!("Delete {what}?")).xalign(0.0).wrap(true).build());
+    d.append(&ui::dim("The app that stored it asks for the password again next time. This cannot be undone."));
+    let ok = d.buttons("Cancel", "Delete", ui::ButtonKind::Destructive);
     {
         let (ui, d, path) = (ui.clone(), d.clone(), item.path.clone());
         ok.connect_clicked(move |_| {

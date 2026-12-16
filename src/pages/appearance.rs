@@ -299,21 +299,7 @@ fn card(ui: &Rc<Ui>, p: &Palette, selected: bool, applied: bool) -> gtk::Button 
 
 /// New or edited palette: name, dark/light, a colour per role, preview and contrast checks.
 fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
-    let dialog = gtk::Window::builder()
-        .title(if replaces.is_some() { "Edit palette" } else { "New palette" })
-        .transient_for(&ui.win)
-        .modal(true)
-        .default_width(460)
-        .resizable(false)
-        .build();
-    let body = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(16)
-        .margin_bottom(16)
-        .margin_start(16)
-        .margin_end(16)
-        .build();
+    let dialog = ui::Dialog::new(&ui.win, if replaces.is_some() { "Edit palette" } else { "New palette" }, 460);
     let state = Rc::new(RefCell::new(palette));
     let preview_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     preview_box.add_css_class("swatch");
@@ -335,7 +321,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
     };
 
     let name = gtk::Entry::builder().text(&state.borrow().name).hexpand(true).build();
-    body.append(&ui::row("Name", &name));
+    dialog.append(&ui::row("Name", &name));
     let kind = gtk::DropDown::from_strings(&["Dark", "Light"]);
     kind.set_selected(if state.borrow().dark { 0 } else { 1 });
     {
@@ -346,7 +332,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
             refresh();
         });
     }
-    body.append(&ui::row("Kind (other apps follow it)", &kind));
+    dialog.append(&ui::row("Kind (other apps follow it)", &kind));
 
     // active window title bar: like the background, the accent, or its own colour
     let title_kind = gtk::DropDown::from_strings(&["Background", "Accent", "Own colour"]);
@@ -388,7 +374,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
     let title_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     title_row.append(&title_kind);
     title_row.append(&title_color);
-    body.append(&ui::row("Active window title bar", &title_row));
+    dialog.append(&ui::row("Active window title bar", &title_row));
 
     let grid = gtk::Grid::builder().row_spacing(8).column_spacing(16).build();
     for (i, (role, label)) in ROLES.iter().enumerate() {
@@ -409,24 +395,13 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
         grid.attach(&l, col, row, 1, 1);
         grid.attach(&button, col + 1, row, 1, 1);
     }
-    body.append(&grid);
-    body.append(&preview_box);
-    body.append(&warnings);
+    dialog.append(&grid);
+    dialog.append(&preview_box);
+    dialog.append(&warnings);
 
-    let buttons = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
-    let cancel = gtk::Button::with_label("Cancel");
-    let save = gtk::Button::with_label("Save");
-    save.add_css_class("suggested-action");
-    buttons.append(&cancel);
-    buttons.append(&save);
-    body.append(&buttons);
-    dialog.set_child(Some(&body));
+    let save = dialog.buttons("Cancel", "Save", ui::ButtonKind::Suggested);
     refresh();
 
-    {
-        let dialog = dialog.clone();
-        cancel.connect_clicked(move |_| dialog.close());
-    }
     {
         let ui = ui.clone();
         let dialog = dialog.clone();
@@ -441,7 +416,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
             let clash = replaces.as_deref().map_or(true, |old| !old.eq_ignore_ascii_case(&p.name))
                 && ui.palettes.borrow().iter().any(|(q, _)| q.name.eq_ignore_ascii_case(&p.name));
             if builtin_name || clash {
-                ui.status.error(&format!("A palette called \"{}\" already exists.", p.name));
+                dialog.error(&format!("A palette called \"{}\" already exists.", p.name));
                 return;
             }
             if let Some(old) = &replaces {
@@ -456,39 +431,24 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
                     load(&ui);
                     dialog.close();
                 }
-                Err(e) => ui.status.error(&e),
+                Err(e) => dialog.error(&e),
             }
         });
     }
     dialog.present();
 }
 
-fn json_filter() -> gtk::gio::ListStore {
-    let filter = gtk::FileFilter::new();
-    filter.set_name(Some("PivOS palette (*.json)"));
-    filter.add_pattern("*.json");
-    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
-    filters.append(&filter);
-    filters
-}
+const PALETTE_FILES: ui::FileKind = ui::FileKind { name: "PivOS palette (*.json)", patterns: &["*.json"] };
 
 fn import_dialog(ui: &Rc<Ui>) {
-    let dialog = gtk::FileDialog::builder()
-        .title("Import a palette")
-        .filters(&json_filter())
-        .build();
-    let ui = ui.clone();
-    dialog.open(Some(&ui.win.clone()), gtk::gio::Cancellable::NONE, move |r| {
-        let Ok(file) = r else { return };
-        let Some(path) = file.path() else { return };
-        match theme::import(&path) {
-            Ok(p) => {
-                ui::log(ui::Event::Ok, &format!("Palette \"{}\" imported; Apply to use it", p.name));
-                *ui.selected.borrow_mut() = p.name;
-                load(&ui);
-            }
-            Err(e) => ui.status.error(&e),
+    let u = ui.clone();
+    ui::open_file(&ui.win, "Import a palette", &PALETTE_FILES, move |path| match theme::import(&path) {
+        Ok(p) => {
+            u.status.done(&format!("Palette \"{}\" imported; Apply to use it", p.name));
+            *u.selected.borrow_mut() = p.name;
+            load(&u);
         }
+        Err(e) => u.status.error(&e),
     });
 }
 
@@ -498,18 +458,8 @@ fn export_dialog(ui: &Rc<Ui>) {
         "{}.json",
         p.name.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '-' }).collect::<String>()
     );
-    let dialog = gtk::FileDialog::builder()
-        .title("Export the palette")
-        .initial_name(file_name)
-        .filters(&json_filter())
-        .build();
-    let ui = ui.clone();
-    dialog.save(Some(&ui.win.clone()), gtk::gio::Cancellable::NONE, move |r| {
-        let Ok(file) = r else { return };
-        let Some(path) = file.path() else { return };
-        match theme::export(&p, &path) {
-            Ok(()) => ui::log(ui::Event::Ok, &format!("Palette \"{}\" exported to {}", p.name, path.display())),
-            Err(e) => ui.status.error(&e),
-        }
+    let u = ui.clone();
+    ui::save_file(&ui.win, "Export the palette", &file_name, &PALETTE_FILES, move |path| {
+        u.status.result(theme::export(&p, &path), &format!("Palette \"{}\" exported to {}", p.name, path.display()));
     });
 }

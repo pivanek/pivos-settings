@@ -209,68 +209,41 @@ fn fill_list(ui: &Rc<Ui>) {
     ui.switch.set_sensitive(n > 1);
 }
 
+/// Picks a layout to add from all xkb layouts and variants (variants indented under
+/// their layout); a search word matches the description or the exact code ("cz", "qwerty").
 fn add_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
-    let dialog = gtk::Window::builder()
-        .title("Add a keyboard layout")
-        .transient_for(win)
-        .modal(true)
-        .default_width(440)
-        .default_height(520)
-        .build();
-    let b = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    let search = gtk::SearchEntry::builder().placeholder_text("Search layouts").build();
-    let list = gtk::ListBox::new();
-    let all = Rc::new(ui.xkb.all());
-    for (l, v, d) in all.iter() {
-        let label = gtk::Label::builder().label(d).xalign(0.0).build();
-        if !v.is_empty() {
-            label.set_margin_start(18);
-        }
-        let row = gtk::ListBoxRow::builder().child(&label).build();
-        row.set_tooltip_text(Some(&if v.is_empty() { l.clone() } else { format!("{l} ({v})") }));
-        list.append(&row);
-    }
-    {
-        let all = all.clone();
-        let search = search.clone();
-        list.set_filter_func(move |row| {
-            let q = crate::search::fold(&search.text());
-            let (l, v, d) = &all[row.index() as usize];
-            q.split_whitespace()
-                .all(|t| crate::search::fold(d).contains(t) || l == t || v == t)
-        });
-    }
-    {
-        let list = list.clone();
-        search.connect_search_changed(move |_| list.invalidate_filter());
-    }
-    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
-    b.append(&search);
-    b.append(&scroll);
-    dialog.set_child(Some(&b));
-    {
-        let ui = ui.clone();
-        let dialog = dialog.clone();
-        list.connect_row_activated(move |_, row| {
-            let (l, v, _) = &all[row.index() as usize];
-            let mut layouts = ui.layouts.borrow_mut();
-            if !layouts.iter().any(|(a, b)| a == l && b == v) && layouts.len() < MAX_LAYOUTS {
-                layouts.push((l.clone(), v.clone()));
+    let all = ui.xkb.all();
+    let rows = all
+        .iter()
+        .map(|(l, v, d)| {
+            let label = gtk::Label::builder().label(d).xalign(0.0).build();
+            if !v.is_empty() {
+                label.set_margin_start(18);
             }
-            drop(layouts);
-            fill_list(&ui);
-            dialog.close();
-        });
-    }
-    dialog.present();
-    search.grab_focus();
+            let row = gtk::ListBoxRow::builder().child(&label).build();
+            row.set_tooltip_text(Some(&if v.is_empty() { l.clone() } else { format!("{l} ({v})") }));
+            row
+        })
+        .collect();
+    let all = Rc::new(all);
+    let matches = {
+        let all = all.clone();
+        move |i: usize, q: &str| {
+            let (l, v, d) = &all[i];
+            q.split_whitespace().all(|t| crate::search::fold(d).contains(t) || l == t || v == t)
+        }
+    };
+    let ui = ui.clone();
+    let pick = move |i: usize| {
+        let (l, v, _) = &all[i];
+        let mut layouts = ui.layouts.borrow_mut();
+        if !layouts.iter().any(|(a, b)| a == l && b == v) && layouts.len() < MAX_LAYOUTS {
+            layouts.push((l.clone(), v.clone()));
+        }
+        drop(layouts);
+        fill_list(&ui);
+    };
+    ui::picker(win, "Add a keyboard layout", "Search layouts", rows, matches, pick);
 }
 
 fn save(ui: &Rc<Ui>) {

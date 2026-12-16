@@ -4,7 +4,7 @@
 //! - activity: the column on the right, what happened in this session
 //! - widgets: the building blocks of a page (page, group, row, texts, buttons)
 //! - status: the status line in a page's footer (`Status`)
-//! - dialogs: windows over the main one
+//! - dialogs: windows over the main one (a form, a list to pick from, files)
 //! - tasks: work that must not block the window, other programs
 //!
 //! Pages use all of it as `ui::name`; the list below says which part each name is in.
@@ -18,7 +18,7 @@ mod widgets;
 mod window;
 
 pub use activity::{log, Event};
-pub use dialogs::picker;
+pub use dialogs::{open_file, picker, save_file, search_dialog, Dialog, FileKind};
 pub use status::Status;
 pub use tasks::{bg, on_return, watch};
 pub use widgets::{

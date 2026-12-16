@@ -29,8 +29,9 @@ jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček 
   lišta s vyhledáváním, `activity.rs` sloupec aktivity (`log`), `widgets.rs` stavebnice stránky
   (`page`, `group`, `row`, `dim`, `note`, `button`, `footer`, ...), `status.rs` stavový řádek
   `Status` (`info`, `error`, `done`, `result`, `run` = akce mimo GUI vlákno, `terminal`),
-  `dialogs.rs` (`picker`), `tasks.rs` (`bg`, `watch`, `on_return` = okno je zase aktivní,
-  `open_terminal`)
+  `dialogs.rs` dialogy (`Dialog` = formulář s chybovým řádkem a tlačítky, `picker` a
+  `search_dialog` = seznam s hledáním, `open_file`/`save_file`), `tasks.rs` (`bg`, `watch`,
+  `on_return` = okno je zase aktivní, `open_terminal`)
 - `src/pages/`: stránky; `mod.rs` je jejich registr
 - `src/*.rs`: backendy bez GUI (displays, theme, net, audio, locale, labwc, defapps, packages,
   pointer = myš v rc.xml, clock = timedatectl, autostart = XDG autostart, repo = aplikace z [pivos], secrets = hesla přes oo7 a D-Bus, ...)

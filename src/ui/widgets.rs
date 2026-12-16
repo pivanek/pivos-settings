@@ -185,7 +185,7 @@ pub fn button(title: &str, btn_kind: ButtonKind, on_click: impl Fn(&gtk::Button)
 }
 
 /// A button with `title` in the colour of its kind, not connected yet.
-fn styled_button(title: &str, kind: ButtonKind) -> gtk::Button {
+pub(super) fn styled_button(title: &str, kind: ButtonKind) -> gtk::Button {
     let b = gtk::Button::with_label(title);
     match kind {
         ButtonKind::Normal => {}

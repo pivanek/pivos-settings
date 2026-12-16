@@ -652,31 +652,12 @@ fn apply(ui: &Rc<Ui>) {
 }
 
 fn confirm(ui: &Rc<Ui>, new: Vec<OutputConf>, before: Vec<OutputConf>) {
-    let dialog = gtk::Window::builder()
-        .title("Keep display settings?")
-        .transient_for(&ui.win)
-        .modal(true)
-        .resizable(false)
-        .build();
-    let body = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(16)
-        .margin_top(20)
-        .margin_bottom(20)
-        .margin_start(24)
-        .margin_end(24)
-        .build();
-    let label = gtk::Label::new(None);
-    body.append(&gtk::Label::builder().label("Keep these display settings?").css_classes(["page-title"]).build());
-    body.append(&label);
-    let row = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
-    let revert = gtk::Button::with_label("Revert");
-    let keep = gtk::Button::with_label("Keep changes");
-    keep.add_css_class("suggested-action");
-    row.append(&revert);
-    row.append(&keep);
-    body.append(&row);
-    dialog.set_child(Some(&body));
+    let dialog = ui::Dialog::new(&ui.win, "Keep display settings?", 380);
+    let label = gtk::Label::builder().xalign(0.0).build();
+    dialog.append(&gtk::Label::builder().label("Keep these display settings?").xalign(0.0).css_classes(["page-title"]).build());
+    dialog.append(&label);
+    // Revert closes the dialog, which reverts (see close_request below)
+    let keep = dialog.buttons("Revert", "Keep changes", ui::ButtonKind::Suggested);
 
     let left = Rc::new(Cell::new(CONFIRM_SECONDS));
     let done = Rc::new(Cell::new(false));
@@ -721,11 +702,7 @@ fn confirm(ui: &Rc<Ui>, new: Vec<OutputConf>, before: Vec<OutputConf>) {
     }
     {
         let finish = finish.clone();
-        revert.connect_clicked(move |_| finish(false));
-    }
-    {
-        let finish = finish.clone();
-        dialog.connect_close_request(move |_| {
+        dialog.window().connect_close_request(move |_| {
             finish(false);
             glib::Propagation::Proceed
         });

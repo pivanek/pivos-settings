@@ -246,7 +246,6 @@ button.palette-card:hover { background: @pv_elevated; border-color: @pv_edge_hov
 button.palette-card.selected { border: 2px solid @pv_keyword; padding: 7px; }
 .swatch { border: 1px solid @pv_seam; border-radius: 4px; }
 button.destructive-action:disabled { color: alpha(@pv_muted, 0.6); border-color: @pv_seam; background: transparent; }
-.brand { font-family: "Adwaita Mono", "DejaVu Sans Mono", monospace; font-weight: 600; letter-spacing: -0.01em; }
 
 /* ---- sidebar: icons, computer card ---- */
 .rail-icon { color: @pv_muted; margin-top: 1px; }

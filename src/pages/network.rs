@@ -310,52 +310,27 @@ fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
 
 /// Password dialog for a listed network, or SSID + security + password for a hidden one.
 fn join_dialog(ui: &Rc<Ui>, network: Option<net::Wifi>) {
-    let dialog = gtk::Window::builder()
-        .title(match &network {
-            Some(w) => format!("Connect to {}", w.ssid),
-            None => "Connect to a hidden network".into(),
-        })
-        .transient_for(&ui.win)
-        .modal(true)
-        .resizable(false)
-        .default_width(380)
-        .build();
-    let b = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(16)
-        .margin_bottom(16)
-        .margin_start(16)
-        .margin_end(16)
-        .build();
+    let title = match &network {
+        Some(w) => format!("Connect to {}", w.ssid),
+        None => "Connect to a hidden network".into(),
+    };
+    let dialog = ui::Dialog::new(&ui.win, &title, 380);
     let ssid = gtk::Entry::builder().placeholder_text("Network name (SSID)").build();
     let kinds = gtk::DropDown::from_strings(&["WPA/WPA2 Personal", "WPA3 Personal", "None (open)"]);
     if network.is_none() {
-        b.append(&ssid);
-        b.append(&ui::row("Security", &kinds));
+        dialog.append(&ssid);
+        dialog.append(&ui::row("Security", &kinds));
     }
     let password = gtk::PasswordEntry::builder()
         .show_peek_icon(true)
         .placeholder_text("Password")
         .activates_default(true)
         .build();
-    b.append(&password);
-    let buttons = gtk::Box::builder().spacing(8).halign(gtk::Align::End).build();
-    let cancel = gtk::Button::with_label("Cancel");
-    let connect = gtk::Button::with_label("Connect");
-    connect.add_css_class("suggested-action");
-    buttons.append(&cancel);
-    buttons.append(&connect);
-    b.append(&buttons);
-    dialog.set_child(Some(&b));
-    dialog.set_default_widget(Some(&connect));
+    dialog.append(&password);
+    let connect = dialog.buttons("Cancel", "Connect", ui::ButtonKind::Suggested);
     {
         let password = password.clone();
         kinds.connect_selected_notify(move |k| password.set_sensitive(k.selected() != 2));
-    }
-    {
-        let dialog = dialog.clone();
-        cancel.connect_clicked(move |_| dialog.close());
     }
     let focus: gtk::Widget = if network.is_none() { ssid.clone().upcast() } else { password.clone().upcast() };
     {
@@ -378,7 +353,7 @@ fn join_dialog(ui: &Rc<Ui>, network: Option<net::Wifi>) {
                 return;
             }
             if sec != Security::Open && pw.len() < 8 {
-                u.status.error("A WPA password has at least 8 characters.");
+                dialog.error("A WPA password has at least 8 characters.");
                 return;
             }
             dialog.close();
@@ -389,23 +364,14 @@ fn join_dialog(ui: &Rc<Ui>, network: Option<net::Wifi>) {
     focus.grab_focus();
 }
 
+const VPN_FILES: ui::FileKind = ui::FileKind { name: "VPN configuration (*.conf, *.ovpn)", patterns: &["*.conf", "*.ovpn"] };
+
 fn import_vpn(ui: &Rc<Ui>) {
-    let filter = gtk::FileFilter::new();
-    filter.set_name(Some("VPN configuration (*.conf, *.ovpn)"));
-    filter.add_pattern("*.conf");
-    filter.add_pattern("*.ovpn");
-    let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
-    filters.append(&filter);
-    let dialog = gtk::FileDialog::builder()
-        .title("Import a VPN configuration")
-        .filters(&filters)
-        .build();
     let u = ui.clone();
-    dialog.open(Some(&ui.win), gtk::gio::Cancellable::NONE, move |r| {
-        let Ok(file) = r else { return };
-        let Some(path) = file.path().map(|p| p.to_string_lossy().into_owned()) else { return };
-        let uu = u.clone();
+    ui::open_file(&ui.win, "Import a VPN configuration", &VPN_FILES, move |path| {
+        let path = path.to_string_lossy().into_owned();
         u.status.info("Importing…");
+        let uu = u.clone();
         ui::bg(move || net::import_vpn(&path), move |r| {
             match r {
                 Ok(msg) => uu.status.info(&msg),

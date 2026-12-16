@@ -190,23 +190,7 @@ fn zone_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
     if ui.zones.borrow().is_empty() {
         *ui.zones.borrow_mut() = clock::zones();
     }
-    let dialog = gtk::Window::builder()
-        .title("Time zone")
-        .transient_for(win)
-        .modal(true)
-        .default_width(380)
-        .default_height(520)
-        .build();
-    let b = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(8)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(12)
-        .margin_end(12)
-        .build();
-    let search = gtk::SearchEntry::builder().placeholder_text("Search, e.g. Prague or New York").build();
-    // ListView: only the rows on screen exist
+    // ListView, not ui::picker: only the rows on screen exist (there are about 600 zones)
     let zones = ui.zones.borrow();
     let names: Vec<&str> = zones.iter().map(String::as_str).collect();
     let model = gtk::StringList::new(&names);
@@ -240,14 +224,9 @@ fn zone_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
     }
     drop(names);
     drop(zones);
-    {
-        // typing a name in spaces works too: "new york" -> New_York
-        search.connect_search_changed(move |s| filter.set_search(Some(&s.text().replace(' ', "_"))));
-    }
-    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).build();
-    b.append(&search);
-    b.append(&scroll);
-    dialog.set_child(Some(&b));
+    let (dialog, search) = ui::search_dialog(win, "Time zone", "Search, e.g. Prague or New York", &list);
+    // typing a name in spaces works too: "new york" -> New_York
+    search.connect_search_changed(move |s| filter.set_search(Some(&s.text().replace(' ', "_"))));
     let pick = {
         let ui = ui.clone();
         let dialog = dialog.clone();
@@ -273,10 +252,4 @@ fn zone_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
             pick(zone);
         });
     }
-    {
-        let dialog = dialog.clone();
-        search.connect_stop_search(move |_| dialog.close());
-    }
-    dialog.present();
-    search.grab_focus();
 }
