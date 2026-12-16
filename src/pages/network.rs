@@ -24,18 +24,35 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// For the dialogs over it.
     win: gtk::ApplicationWindow,
+    /// The state shown last: when nothing changed, nothing is built again.
     last: RefCell<Option<Net>>,
+    /// True while the page sets the WiFi switch itself: its handler then does nothing.
     updating: Cell<bool>,
+    /// Wired, WiFi and VPN devices with their state (`show`).
     devices: gtk::Box,
+    /// The WiFi group, hidden when there is no WiFi device.
     wifi_group: gtk::Box,
     wifi_switch: gtk::Switch,
+    /// The WiFi networks in range (`network_row`).
     networks: gtk::Box,
+    /// Search again: asks NetworkManager to scan.
+    rescan: gtk::Button,
+    /// Opens the dialog for a network that does not show its name (`join_dialog`).
+    hidden: gtk::Button,
+    /// The VPN connections, each with a switch.
     vpns: gtk::Box,
+    /// Imports a WireGuard or OpenVPN file (`import_vpn`).
+    import: gtk::Button,
+    /// Opens nmtui in a terminal for everything else.
+    advanced: gtk::Button,
     status: ui::Status,
 }
 
+/// Builds the page: connections, WiFi, VPN, the nmtui button.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page("Network", "Wired, WiFi and VPN connections.");
     let ui = Rc::new(Ui {
@@ -46,7 +63,15 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         wifi_group: gtk::Box::new(gtk::Orientation::Vertical, 0),
         wifi_switch: gtk::Switch::new(),
         networks: gtk::Box::new(gtk::Orientation::Vertical, 4),
+        rescan: gtk::Button::with_label("Search again"),
+        hidden: gtk::Button::with_label("Hidden network…"),
         vpns: gtk::Box::new(gtk::Orientation::Vertical, 6),
+        import: gtk::Button::builder().label("Import WireGuard or OpenVPN file…").halign(gtk::Align::Start).build(),
+        advanced: gtk::Button::builder()
+            .label("Advanced settings (nmtui)…")
+            .halign(gtk::Align::Start)
+            .tooltip_text("IP addresses, DNS, enterprise WiFi, other VPN types")
+            .build(),
         status: ui::Status::new(),
     });
     page.append(ui.status.widget());
@@ -59,67 +84,48 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&ui::row("WiFi", &ui.wifi_switch));
     inner.append(&ui.networks);
     let wifi_buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let rescan = gtk::Button::with_label("Search again");
-    let hidden = gtk::Button::with_label("Hidden network…");
-    wifi_buttons.append(&rescan);
-    wifi_buttons.append(&hidden);
+    wifi_buttons.append(&ui.rescan);
+    wifi_buttons.append(&ui.hidden);
     inner.append(&wifi_buttons);
     ui.wifi_group.append(&g);
     page.append(&ui.wifi_group);
 
     let (g, inner) = ui::group("VPN");
     inner.append(&ui.vpns);
-    let import = gtk::Button::with_label("Import WireGuard or OpenVPN file…");
-    import.set_halign(gtk::Align::Start);
-    inner.append(&import);
+    inner.append(&ui.import);
     page.append(&g);
+    page.append(&ui.advanced);
 
-    let advanced = gtk::Button::with_label("Advanced settings (nmtui)…");
-    advanced.set_halign(gtk::Align::Start);
-    advanced.set_tooltip_text(Some("IP addresses, DNS, enterprise WiFi, other VPN types"));
-    page.append(&advanced);
-
-    let refresh = {
-        let ui = ui.clone();
-        move || refresh(&ui)
-    };
-    {
-        let refresh = refresh.clone();
-        page.connect_map(move |_| refresh());
-    }
-    ui::watch(&page, "nmcli", &["monitor"], refresh);
-
-    {
-        let u = ui.clone();
-        ui.wifi_switch.connect_active_notify(move |s| {
-            if u.updating.get() {
-                return;
-            }
-            let on = s.is_active();
-            action(&u, if on { "Turning WiFi on…" } else { "Turning WiFi off…" }, move || net::set_wifi(on));
-        });
-    }
-    {
-        let u = ui.clone();
-        rescan.connect_clicked(move |_| action(&u, "Searching for networks…", net::rescan));
-    }
-    {
-        let u = ui.clone();
-        hidden.connect_clicked(move |_| join_dialog(&u, None));
-    }
-    {
-        let u = ui.clone();
-        import.connect_clicked(move |_| import_vpn(&u));
-    }
-    {
-        let u = ui.clone();
-        advanced.connect_clicked(move |_| {
-            u.status.terminal("nmtui", "change the network settings (nmtui)");
-        });
-    }
+    connect(&ui, &page);
     scroll.upcast()
 }
 
+/// What the page does: reads the state when shown and after every change NetworkManager
+/// reports while it is shown; the WiFi switch and the buttons.
+fn connect(ui: &Rc<Ui>, page: &gtk::Box) {
+    let u = ui.clone();
+    ui::watch(page, "nmcli", &["monitor"], move || refresh(&u));
+    let u = ui.clone();
+    ui.wifi_switch.connect_active_notify(move |s| {
+        if u.updating.get() {
+            return;
+        }
+        let on = s.is_active();
+        action(&u, if on { "Turning WiFi on…" } else { "Turning WiFi off…" }, move || net::set_wifi(on));
+    });
+    let u = ui.clone();
+    ui.rescan.connect_clicked(move |_| action(&u, "Searching for networks…", net::rescan));
+    let u = ui.clone();
+    ui.hidden.connect_clicked(move |_| join_dialog(&u, None));
+    let u = ui.clone();
+    ui.import.connect_clicked(move |_| import_vpn(&u));
+    let u = ui.clone();
+    ui.advanced.connect_clicked(move |_| {
+        u.status.terminal("nmtui", "change the network settings (nmtui)");
+    });
+}
+
+/// Reads the state from NetworkManager (off the GUI thread) and shows it.
 fn refresh(ui: &Rc<Ui>) {
     let ui = ui.clone();
     ui::bg(net::query, move |r| match r {
@@ -135,6 +141,7 @@ fn action(ui: &Rc<Ui>, doing: &str, f: impl FnOnce() -> Result<(), String> + Sen
     ui.status.run(doing, &done, f, move || refresh(&u));
 }
 
+/// Shows `n`: devices, WiFi networks and VPNs, built again when they changed.
 fn show(ui: &Rc<Ui>, n: Net) {
     if ui.last.borrow().as_ref() == Some(&n) {
         return;
@@ -239,6 +246,7 @@ fn show(ui: &Rc<Ui>, n: Net) {
     *ui.last.borrow_mut() = Some(n);
 }
 
+/// The WiFi icon for a signal strength in %.
 fn signal_icon(signal: u32) -> &'static str {
     match signal {
         75.. => "network-wireless-signal-excellent-symbolic",
@@ -248,6 +256,7 @@ fn signal_icon(signal: u32) -> &'static str {
     }
 }
 
+/// A WiFi network: signal, name, Connect or Disconnect, and Forget when it is saved.
 fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
     let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let sig = gtk::Image::from_icon_name(signal_icon(w.signal));
@@ -366,6 +375,7 @@ fn join_dialog(ui: &Rc<Ui>, network: Option<net::Wifi>) {
 
 const VPN_FILES: ui::FileKind = ui::FileKind { name: "VPN configuration (*.conf, *.ovpn)", patterns: &["*.conf", "*.ovpn"] };
 
+/// Import…: adds a WireGuard or OpenVPN connection from a file.
 fn import_vpn(ui: &Rc<Ui>) {
     let u = ui.clone();
     ui::open_file(&ui.win, "Import a VPN configuration", &VPN_FILES, move |path| {

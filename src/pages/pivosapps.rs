@@ -30,14 +30,25 @@ pub const PAGE: Page = Page {
 /// The list is downloaded again when the page is opened and it is older than this.
 const FRESH_SECS: u64 = 10 * 60;
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// The list shown, None before the first one.
     shown: RefCell<Option<State>>,
+    /// The list is being downloaded: another Check waits for it.
     fetching: Cell<bool>,
+    /// How many apps, how many installed, how old the list is.
     summary: gtk::Label,
+    /// The "Repository not set up" notice and its button.
     setup: gtk::Box,
+    setup_button: gtk::Button,
+    /// The "Repository moved" notice and its button.
     moved: gtk::Box,
+    move_button: gtk::Button,
+    /// Updates every app that has an update; shown only then.
     update_all: gtk::Button,
+    /// Downloads the list again (`fetch`).
     check: gtk::Button,
+    /// The apps, each with Install, Update or Remove (`app_row`).
     list: gtk::Box,
     status: ui::Status,
     /// an action was started in a terminal: read the installed versions again afterwards
@@ -48,6 +59,7 @@ struct Ui {
     optional_installed: Cell<Option<bool>>,
 }
 
+/// Builds the page: the repository notices, the apps, the optional components, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "PivOS Apps",
@@ -55,7 +67,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
          do and asks before doing it.",
     );
     // systems installed without the PivOS ISO: pacman does not know the repository
-    let (setup_notice, setup) = ui::notice(
+    let (setup, setup_button) = ui::notice(
         "Repository not set up",
         "Pacman does not know the PivOS repository, so these apps do not get updates with \
          the rest of the system. Setting it up adds [pivos] to /etc/pacman.conf. Without it \
@@ -63,11 +75,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         "Set up the repository…",
         ui::ButtonKind::Normal,
     );
-    setup_notice.set_visible(false);
-    page.append(&setup_notice);
-
     // systems from before the move: pacman.conf has the old address, which has only Settings
-    let (moved_notice, move_btn) = ui::notice(
+    let (moved, move_button) = ui::notice(
         "Repository moved",
         "The PivOS repository has a new address with more apps; /etc/pacman.conf still has \
          the old one, which is no longer updated. Until it is changed, apps are installed \
@@ -75,15 +84,14 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         "Use the new address…",
         ui::ButtonKind::Suggested,
     );
-    moved_notice.set_visible(false);
-    page.append(&moved_notice);
-
     let ui = Rc::new(Ui {
         shown: RefCell::new(None),
         fetching: Cell::new(false),
         summary: ui::dim(""),
-        setup: setup_notice,
-        moved: moved_notice,
+        setup,
+        setup_button,
+        moved,
+        move_button,
         update_all: gtk::Button::builder().label("Update all…").css_classes(["suggested-action"]).visible(false).build(),
         check: gtk::Button::with_mnemonic("_Check for updates"),
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
@@ -92,6 +100,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         optional: gtk::Box::new(gtk::Orientation::Vertical, 8),
         optional_installed: Cell::new(None),
     });
+    ui.setup.set_visible(false);
+    page.append(&ui.setup);
+    ui.moved.set_visible(false);
+    page.append(&ui.moved);
 
     let (g, inner) = ui::group("Apps");
     inner.append(&ui.summary);
@@ -113,55 +125,55 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     footer.append(&ui.update_all);
     footer.append(ui.status.widget());
 
-    {
-        let ui = ui.clone();
-        scroll.connect_map(move |_| {
-            if ui.shown.borrow().is_none() {
-                let ui2 = ui.clone();
-                ui::bg(repo::cached, move |c| {
-                    let stale = c.as_ref().and_then(|s| s.age).is_none_or(|a| a > FRESH_SECS);
-                    if let Some(s) = c {
-                        show(&ui2, s);
-                    }
-                    if stale {
-                        fetch(&ui2);
-                    }
-                });
-            }
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.check.clone().connect_clicked(move |_| fetch(&ui));
-    }
-    {
-        let ui = ui.clone();
-        ui.update_all.clone().connect_clicked(move |_| {
-            let script = ui.shown.borrow().as_ref().and_then(|s| repo::install_script(&s.updates(), s.pacman_knows(), &s.server));
-            run(&ui, script, "update the apps");
-        });
-    }
-    {
-        let ui = ui.clone();
-        setup.connect_clicked(move |_| {
-            let server = ui.shown.borrow().as_ref().map(|s| s.server.clone()).unwrap_or_default();
-            run(&ui, Some(repo::setup_script(&server)), "set up the repository");
-        });
-    }
-    {
-        let ui = ui.clone();
-        move_btn.connect_clicked(move |_| run(&ui, Some(repo::move_script()), "change the address of the repository"));
-    }
-    {
-        let ui = ui.clone();
-        ui::on_return(win, move || {
-            if ui.pending.replace(false) {
-                let optional_changed = fill_optional(&ui);
-                reread(&ui, optional_changed);
-            }
-        });
-    }
+    connect(&ui, &scroll, win);
     ui::with_footer(&scroll, &footer)
+}
+
+/// What the page does: the list when first shown, Check, the terminal actions, and
+/// reading the installed versions again after the terminal.
+fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow, win: &gtk::ApplicationWindow) {
+    let u = ui.clone();
+    scroll.connect_map(move |_| {
+        if u.shown.borrow().is_none() {
+            first_show(&u);
+        }
+    });
+    let u = ui.clone();
+    ui.check.connect_clicked(move |_| fetch(&u));
+    let u = ui.clone();
+    ui.update_all.connect_clicked(move |_| {
+        let script = u.shown.borrow().as_ref().and_then(|s| repo::install_script(&s.updates(), s.pacman_knows(), &s.server));
+        run(&u, script, "update the apps");
+    });
+    let u = ui.clone();
+    ui.setup_button.connect_clicked(move |_| {
+        let server = u.shown.borrow().as_ref().map(|s| s.server.clone()).unwrap_or_default();
+        run(&u, Some(repo::setup_script(&server)), "set up the repository");
+    });
+    let u = ui.clone();
+    ui.move_button.connect_clicked(move |_| run(&u, Some(repo::move_script()), "change the address of the repository"));
+    let u = ui.clone();
+    ui::on_return(win, move || {
+        if u.pending.replace(false) {
+            let optional_changed = fill_optional(&u);
+            reread(&u, optional_changed);
+        }
+    });
+}
+
+/// The first time the page is shown: the list downloaded last time at once, and a new
+/// one when that is older than `FRESH_SECS` (or there is none).
+fn first_show(ui: &Rc<Ui>) {
+    let ui = ui.clone();
+    ui::bg(repo::cached, move |c| {
+        let stale = c.as_ref().and_then(|s| s.age).is_none_or(|a| a > FRESH_SECS);
+        if let Some(s) = c {
+            show(&ui, s);
+        }
+        if stale {
+            fetch(&ui);
+        }
+    });
 }
 
 /// Opens a terminal to `what`; None: there is no safe way (no checksums, a bad server).
@@ -176,6 +188,7 @@ fn run(ui: &Ui, script: Option<String>, what: &str) {
     }
 }
 
+/// Check for updates: downloads the list of apps (off the GUI thread) and shows it.
 fn fetch(ui: &Rc<Ui>) {
     if ui.fetching.replace(true) {
         return;
@@ -230,6 +243,7 @@ fn reread(ui: &Rc<Ui>, optional_changed: bool) {
     });
 }
 
+/// Shows the list `s`: the notices that apply, the summary and a row per app.
 fn show(ui: &Rc<Ui>, s: State) {
     if ui.shown.borrow().as_ref() == Some(&s) {
         return;
@@ -261,6 +275,7 @@ fn show(ui: &Rc<Ui>, s: State) {
     *ui.shown.borrow_mut() = Some(s);
 }
 
+/// An app: name, description, version, and the buttons that fit its state.
 fn app_row(ui: &Rc<Ui>, a: &App, s: &State) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let version = match (&a.installed, &a.elsewhere) {

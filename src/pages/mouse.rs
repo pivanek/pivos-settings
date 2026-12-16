@@ -37,6 +37,7 @@ struct Device {
     dwt: gtk::Switch,
 }
 
+/// A slider without a number, with labelled marks ("Slow", "Fast").
 fn scale(min: f64, max: f64, step: f64, marks: &[(f64, &str)]) -> gtk::Scale {
     let s = gtk::Scale::with_range(gtk::Orientation::Horizontal, min, max, step);
     s.set_width_request(280);
@@ -100,11 +101,20 @@ impl Device {
     }
 }
 
+/// The widgets that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// The mouse, and the touchpad when there is one: their groups of controls.
     devices: Vec<Device>,
+    /// Reads rc.xml again (`load`).
+    reload: gtk::Button,
+    /// Shows the default settings; Apply saves them.
+    defaults: gtk::Button,
+    /// Saves to rc.xml and reloads labwc (`save`).
+    apply: gtk::Button,
     status: ui::Status,
 }
 
+/// Builds the page: a group per device, where it is saved, the footer.
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Mouse & Touchpad",
@@ -118,53 +128,56 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         page.append(&d.group("Touchpad", true));
         devices.push(d);
     }
-    let note = ui::note(if touchpad {
-            "Saved in ~/.config/labwc/rc.xml (<libinput>)."
-        } else {
-            "No touchpad found. Saved in ~/.config/labwc/rc.xml (<libinput>)."
-        });
-    page.append(&note);
+    page.append(&ui::note(if touchpad {
+        "Saved in ~/.config/labwc/rc.xml (<libinput>)."
+    } else {
+        "No touchpad found. Saved in ~/.config/labwc/rc.xml (<libinput>)."
+    }));
 
-    let ui = Rc::new(Ui { devices, status: ui::Status::new() });
+    let ui = Rc::new(Ui {
+        devices,
+        reload: gtk::Button::with_mnemonic("_Reload"),
+        defaults: gtk::Button::with_mnemonic("_Defaults"),
+        apply: ui::styled_button("_Apply", ui::ButtonKind::Suggested),
+        status: ui::Status::new(),
+    });
     let footer = ui::footer();
-    let reload = gtk::Button::with_mnemonic("_Reload");
-    let defaults = gtk::Button::with_mnemonic("_Defaults");
-    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
-    footer.append(&reload);
-    footer.append(&defaults);
-    footer.append(&apply);
+    footer.append(&ui.reload);
+    footer.append(&ui.defaults);
+    footer.append(&ui.apply);
     footer.append(ui.status.widget());
 
     load(&ui);
-    {
-        let ui = ui.clone();
-        reload.connect_clicked(move |_| {
-            load(&ui);
-            ui.status.clear();
-        });
-    }
-    {
-        let ui = ui.clone();
-        defaults.connect_clicked(move |_| {
-            for d in &ui.devices {
-                d.show(&Settings::default());
-            }
-            ui.status.info("Defaults shown, Apply saves them");
-        });
-    }
-    {
-        let ui = ui.clone();
-        apply.connect_clicked(move |_| save(&ui));
-    }
+    connect(&ui);
     ui::with_footer(&scroll, &footer)
 }
 
+/// What the page does: Reload, Defaults, Apply.
+fn connect(ui: &Rc<Ui>) {
+    let u = ui.clone();
+    ui.reload.connect_clicked(move |_| {
+        load(&u);
+        u.status.clear();
+    });
+    let u = ui.clone();
+    ui.defaults.connect_clicked(move |_| {
+        for d in &u.devices {
+            d.show(&Settings::default());
+        }
+        u.status.info("Defaults shown, Apply saves them");
+    });
+    let u = ui.clone();
+    ui.apply.connect_clicked(move |_| save(&u));
+}
+
+/// Shows what rc.xml says for each device.
 fn load(ui: &Ui) {
     for d in &ui.devices {
         d.show(&pointer::load(d.category));
     }
 }
 
+/// Apply: writes every device to rc.xml and reloads labwc.
 fn save(ui: &Ui) {
     let all: Vec<(&str, Settings)> = ui.devices.iter().map(|d| (d.category, d.read())).collect();
     let refs: Vec<(&str, &Settings)> = all.iter().map(|(c, s)| (*c, s)).collect();

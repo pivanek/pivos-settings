@@ -30,17 +30,29 @@ pub const PAGE: Page = Page {
 /// How long a shown password stays visible and a copied one stays in the clipboard.
 const REVEAL_SECS: u32 = 30;
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// For the dialogs over it.
     win: gtk::ApplicationWindow,
+    /// What the password service said last; the filter lists from it without asking again.
     shown: RefCell<Option<State>>,
+    /// Problems with their fix (not installed, not running, …), above the groups.
     notices: gtk::Box,
+    /// "Locked" or "Unlocked".
     state: gtk::Label,
+    /// Lock now, or Unlock… while locked (`lock_or_unlock`).
     lock: gtk::Button,
+    /// Opens the dialog that changes the keyring password.
     change: gtk::Button,
     filter: gtk::SearchEntry,
+    /// The stored passwords that match the filter (`fill_list`).
     list: gtk::Box,
+    /// How many are shown of how many.
     count: gtk::Label,
+    /// A line with a dot for each protection (`show`).
     protection: gtk::Box,
+    /// Reads everything again.
+    refresh: gtk::Button,
     status: ui::Status,
     /// the label showing a password now, hidden again on a timer or when the page goes
     revealed: RefCell<Option<(gtk::Label, gtk::Button, glib::SourceId)>>,
@@ -48,6 +60,7 @@ struct Ui {
     copies: Cell<u64>,
 }
 
+/// Builds the page: notices, the keyring, the stored passwords, protection, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Passwords",
@@ -65,6 +78,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         list: gtk::Box::new(gtk::Orientation::Vertical, 8),
         count: ui::dim(""),
         protection: gtk::Box::new(gtk::Orientation::Vertical, 6),
+        refresh: gtk::Button::with_mnemonic("_Refresh"),
         status: ui::Status::new(),
         revealed: RefCell::new(None),
         copies: Cell::new(0),
@@ -72,11 +86,10 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&ui.notices);
 
     let (g, inner) = ui::group("Keyring");
-    let state_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    state_row.append(&gtk::Label::builder().label("State").xalign(0.0).hexpand(true).build());
-    state_row.append(&ui.state);
-    state_row.append(&ui.lock);
-    inner.append(&state_row);
+    let state = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    state.append(&ui.state);
+    state.append(&ui.lock);
+    inner.append(&ui::row("State", &state));
     inner.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
     inner.append(&ui::row("Keyring password", &ui.change));
     inner.append(&ui::note(
@@ -96,63 +109,58 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&g);
 
     let footer = ui::footer();
-    let refresh_btn = gtk::Button::with_mnemonic("_Refresh");
-    footer.append(&refresh_btn);
+    footer.append(&ui.refresh);
     footer.append(ui.status.widget());
 
-    {
-        let ui = ui.clone();
-        scroll.connect_map(move |_| refresh(&ui));
-    }
-    {
-        // a shown password does not stay on a page nobody looks at
-        let ui = ui.clone();
-        scroll.connect_unmap(move |_| hide_revealed(&ui));
-    }
-    {
-        let ui = ui.clone();
-        refresh_btn.connect_clicked(move |_| refresh(&ui));
-    }
-    {
-        let ui = ui.clone();
-        ui::on_return(win, move || {
-            if ui.list.is_mapped() {
-                refresh(&ui);
-            }
-        });
-    }
-    {
-        let ui2 = ui.clone();
-        ui.filter.connect_search_changed(move |_| {
-            if let Some(s) = ui2.shown.borrow().clone() {
-                fill_list(&ui2, &s);
-            }
-        });
-    }
-    {
-        let ui2 = ui.clone();
-        ui.lock.connect_clicked(move |_| {
-            let Some(s) = ui2.shown.borrow().clone() else { return };
-            let Some(c) = s.collection.clone() else { return };
-            if s.locked {
-                unlock_dialog(&ui2, c);
-            } else {
-                hide_revealed(&ui2);
-                action(&ui2, "Locking…", "Locked", move || secrets::lock(&c));
-            }
-        });
-    }
-    {
-        let ui2 = ui.clone();
-        ui.change.connect_clicked(move |_| {
-            if let Some(c) = ui2.shown.borrow().as_ref().and_then(|s| s.collection.clone()) {
-                change_dialog(&ui2, c);
-            }
-        });
-    }
+    connect(&ui, &scroll, win);
     ui::with_footer(&scroll, &footer)
 }
 
+/// What the page does: reads the state when shown, Refresh and after a terminal, hides a
+/// shown password when the page goes; the filter, Lock and Change.
+fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow, win: &gtk::ApplicationWindow) {
+    let u = ui.clone();
+    scroll.connect_map(move |_| refresh(&u));
+    // a shown password does not stay on a page nobody looks at
+    let u = ui.clone();
+    scroll.connect_unmap(move |_| hide_revealed(&u));
+    let u = ui.clone();
+    ui.refresh.connect_clicked(move |_| refresh(&u));
+    let u = ui.clone();
+    ui::on_return(win, move || {
+        if u.list.is_mapped() {
+            refresh(&u);
+        }
+    });
+    let u = ui.clone();
+    ui.filter.connect_search_changed(move |_| {
+        if let Some(s) = u.shown.borrow().clone() {
+            fill_list(&u, &s);
+        }
+    });
+    let u = ui.clone();
+    ui.lock.connect_clicked(move |_| lock_or_unlock(&u));
+    let u = ui.clone();
+    ui.change.connect_clicked(move |_| {
+        if let Some(c) = u.shown.borrow().as_ref().and_then(|s| s.collection.clone()) {
+            change_dialog(&u, c);
+        }
+    });
+}
+
+/// Lock now (hides a shown password first), or the unlock dialog while locked.
+fn lock_or_unlock(ui: &Rc<Ui>) {
+    let Some(s) = ui.shown.borrow().clone() else { return };
+    let Some(c) = s.collection.clone() else { return };
+    if s.locked {
+        unlock_dialog(ui, c);
+    } else {
+        hide_revealed(ui);
+        action(ui, "Locking…", "Locked", move || secrets::lock(&c));
+    }
+}
+
+/// Reads the state from the password service (off the GUI thread) and shows it.
 fn refresh(ui: &Rc<Ui>) {
     let ui = ui.clone();
     ui::bg(secrets::query, move |r| match r {
@@ -167,12 +175,14 @@ fn action(ui: &Rc<Ui>, doing: &str, done: &str, f: impl FnOnce() -> Result<(), S
     ui.status.run(doing, done, f, move || refresh(&u));
 }
 
+/// A group with a problem above the others (not installed, not running, …).
 fn notice(ui: &Ui, title: &str, text: &str) {
     let (g, inner) = ui::group(title);
     inner.append(&ui::dim(text));
     ui.notices.append(&g);
 }
 
+/// Shows `s`: the notices, the keyring, the list and the protection (nothing when unchanged).
 fn show(ui: &Rc<Ui>, s: State) {
     if ui.shown.borrow().as_ref() == Some(&s) {
         return;
@@ -251,6 +261,7 @@ fn show(ui: &Rc<Ui>, s: State) {
     *ui.shown.borrow_mut() = Some(s);
 }
 
+/// Lists the stored passwords that match the filter.
 fn fill_list(ui: &Rc<Ui>, s: &State) {
     hide_revealed(ui);
     ui::clear(&ui.list);
@@ -278,6 +289,7 @@ fn fill_list(ui: &Rc<Ui>, s: &State) {
     }
 }
 
+/// A stored password: name, app and attributes, with Show, Copy and Delete.
 fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
@@ -352,6 +364,7 @@ fn item_row(ui: &Rc<Ui>, item: &Item) -> gtk::Box {
     outer
 }
 
+/// Shows a password in `label` for `REVEAL_SECS` (one at a time).
 fn reveal(ui: &Rc<Ui>, label: &gtk::Label, btn: &gtk::Button, text: String) {
     hide_revealed(ui);
     label.set_text(&text);
@@ -372,6 +385,7 @@ fn reveal(ui: &Rc<Ui>, label: &gtk::Label, btn: &gtk::Button, text: String) {
     *ui.revealed.borrow_mut() = Some((label.clone(), btn.clone(), id));
 }
 
+/// Hides the shown password, if there is one.
 fn hide_revealed(ui: &Ui) {
     if let Some((l, b, id)) = ui.revealed.borrow_mut().take() {
         id.remove();
@@ -381,6 +395,7 @@ fn hide_revealed(ui: &Ui) {
     }
 }
 
+/// Copies a password; after `REVEAL_SECS` the clipboard is cleared if it still holds it.
 fn copy_secret(ui: &Rc<Ui>, text: String) {
     let clipboard = ui.win.clipboard();
     clipboard.set_text(&text);
@@ -406,10 +421,12 @@ fn copy_secret(ui: &Rc<Ui>, text: String) {
     });
 }
 
+/// A password field with the eye icon; Enter runs the dialog's action.
 fn password_entry(placeholder: &str) -> gtk::PasswordEntry {
     gtk::PasswordEntry::builder().show_peek_icon(true).placeholder_text(placeholder).activates_default(true).build()
 }
 
+/// Asks for the keyring password and unlocks it.
 fn unlock_dialog(ui: &Rc<Ui>, collection: String) {
     let d = ui::Dialog::new(&ui.win, "Unlock passwords", 400);
     d.append(&ui::dim("Type the keyring password: your login password, unless it was changed here."));
@@ -433,6 +450,7 @@ fn unlock_dialog(ui: &Rc<Ui>, collection: String) {
     pw.grab_focus();
 }
 
+/// Asks for the current and the new keyring password and changes it.
 fn change_dialog(ui: &Rc<Ui>, collection: String) {
     let d = ui::Dialog::new(&ui.win, "Change the keyring password", 400);
     d.append(&ui::dim(
@@ -476,6 +494,7 @@ fn change_dialog(ui: &Rc<Ui>, collection: String) {
     old.grab_focus();
 }
 
+/// Asks before deleting a stored password.
 fn confirm_delete(ui: &Rc<Ui>, item: &Item) {
     let d = ui::Dialog::new(&ui.win, "Delete password", 400);
     let app = item.app();

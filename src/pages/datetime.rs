@@ -26,37 +26,46 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
     /// what timedatectl said last
     state: RefCell<State>,
     /// read when the zone dialog is first opened (or on Apply)
     zones: RefCell<Vec<String>>,
+    /// The clock, ticking every second while the page is shown (`tick`).
     now: gtk::Label,
     synced: gtk::Label,
     /// shows the chosen zone, opens the list; a DropDown with ~600 zones cost 2.5 MB on
     /// every visit of the page, the dialog only while it is open
     zone: gtk::Button,
+    /// The zone picked in the dialog; Apply sets it.
     chosen: RefCell<String>,
     ntp: gtk::Switch,
     local_rtc: gtk::Switch,
+    /// Reads the settings again (`load`).
+    reload: gtk::Button,
+    /// Opens a terminal that changes what differs (`apply_changes`).
+    apply: gtk::Button,
     status: ui::Status,
     /// changes started in a terminal: read again when the window is used next, and say
     /// whether they happened
     pending: RefCell<Option<State>>,
 }
 
+/// Builds the page: the clock, the settings, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page("Date & Time", "The clock, the time zone and where the time comes from.");
-    let zone = gtk::Button::builder().label("…").width_request(260).build();
     let ui = Rc::new(Ui {
         state: RefCell::new(State::default()),
         zones: RefCell::new(Vec::new()),
         now: ui::value(),
         synced: ui::value(),
-        zone,
+        zone: gtk::Button::builder().label("…").width_request(260).build(),
         chosen: RefCell::new(String::new()),
         ntp: gtk::Switch::new(),
         local_rtc: gtk::Switch::new(),
+        reload: gtk::Button::with_mnemonic("_Reload"),
+        apply: ui::styled_button("_Apply…", ui::ButtonKind::Suggested),
         status: ui::Status::new(),
         pending: RefCell::new(None),
     });
@@ -70,66 +79,62 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&ui::row("Time zone", &ui.zone));
     inner.append(&ui::row("Set the time automatically (NTP)", &ui.ntp));
     inner.append(&ui::row("Hardware clock in local time", &ui.local_rtc));
-    let hint = ui::dim(
-            "Only for Windows on the same computer: it keeps the hardware clock in local time, \
-             Linux in UTC, so one of them shows the wrong time after a restart.",
-        );
-    inner.append(&hint);
+    inner.append(&ui::dim(
+        "Only for Windows on the same computer: it keeps the hardware clock in local time, \
+         Linux in UTC, so one of them shows the wrong time after a restart.",
+    ));
     page.append(&g);
 
     let footer = ui::footer();
-    let reload = gtk::Button::with_mnemonic("_Reload");
-    let apply = ui::styled_button("_Apply…", ui::ButtonKind::Suggested);
-    footer.append(&reload);
-    footer.append(&apply);
+    footer.append(&ui.reload);
+    footer.append(&ui.apply);
     footer.append(ui.status.widget());
 
-    // the clock ticks only while the page is shown
-    {
-        let ui2 = ui.clone();
-        let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
-        let t = timer.clone();
-        scroll.connect_map(move |_| {
-            tick(&ui2);
-            let ui3 = ui2.clone();
-            *t.borrow_mut() = Some(glib::timeout_add_seconds_local(1, move || {
-                tick(&ui3);
-                glib::ControlFlow::Continue
-            }));
-            load(&ui2);
-        });
-        scroll.connect_unmap(move |_| {
-            if let Some(id) = timer.borrow_mut().take() {
-                id.remove();
-            }
-        });
-    }
-    {
-        let ui = ui.clone();
-        reload.connect_clicked(move |_| load(&ui));
-    }
-    {
-        let ui = ui.clone();
-        let win = win.clone();
-        ui.zone.clone().connect_clicked(move |_| zone_dialog(&ui, &win));
-    }
-    {
-        let ui = ui.clone();
-        apply.connect_clicked(move |_| apply_changes(&ui));
-    }
-    {
-        let ui = ui.clone();
-        ui::on_return(win, move || {
-            if ui.pending.borrow().is_some() {
-                load(&ui);
-            }
-        });
-    }
+    connect(&ui, &scroll, win);
     ui::with_footer(&scroll, &footer)
 }
 
+/// What the page does: the clock while shown, Reload, the zone list, Apply, and reading
+/// the settings again after the terminal.
+fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow, win: &gtk::ApplicationWindow) {
+    run_clock(ui, scroll);
+    let u = ui.clone();
+    ui.reload.connect_clicked(move |_| load(&u));
+    let (u, w) = (ui.clone(), win.clone());
+    ui.zone.connect_clicked(move |_| zone_dialog(&u, &w));
+    let u = ui.clone();
+    ui.apply.connect_clicked(move |_| apply_changes(&u));
+    let u = ui.clone();
+    ui::on_return(win, move || {
+        if u.pending.borrow().is_some() {
+            load(&u);
+        }
+    });
+}
+
+/// The clock ticks only while the page is shown; showing it also reads the settings.
+fn run_clock(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow) {
+    let timer: Rc<RefCell<Option<glib::SourceId>>> = Rc::default();
+    let (u, t) = (ui.clone(), timer.clone());
+    scroll.connect_map(move |_| {
+        tick(&u);
+        let uu = u.clone();
+        *t.borrow_mut() = Some(glib::timeout_add_seconds_local(1, move || {
+            tick(&uu);
+            glib::ControlFlow::Continue
+        }));
+        load(&u);
+    });
+    scroll.connect_unmap(move |_| {
+        if let Some(id) = timer.borrow_mut().take() {
+            id.remove();
+        }
+    });
+}
+
+/// Shows the time now, in the zone timedatectl reports.
 fn tick(ui: &Ui) {
-    // in the zone timedatectl reports, so a new zone shows without a restart
+    // so a new zone shows without a restart
     let zone = ui.state.borrow().timezone.clone();
     let tz = if zone.is_empty() { glib::TimeZone::local() } else { glib::TimeZone::new(Some(&zone)) };
     if let Ok(now) = glib::DateTime::now(&tz) {
@@ -139,6 +144,8 @@ fn tick(ui: &Ui) {
     }
 }
 
+/// Reads the settings from timedatectl (off the GUI thread) and shows them; after the
+/// terminal also says whether the change happened.
 fn load(ui: &Rc<Ui>) {
     let ui = ui.clone();
     ui::bg(clock::query, move |r| match r {
@@ -158,6 +165,7 @@ fn load(ui: &Rc<Ui>) {
     });
 }
 
+/// Apply: a terminal runs the timedatectl commands for what differs (they need sudo).
 fn apply_changes(ui: &Rc<Ui>) {
     let old = ui.state.borrow().clone();
     let new = State {
@@ -179,6 +187,7 @@ fn apply_changes(ui: &Rc<Ui>) {
     }
 }
 
+/// Puts `zone` on the zone button; Apply sets it.
 fn show_zone(ui: &Ui, zone: &str) {
     ui.zone.set_label(if zone.is_empty() { "Not set" } else { zone });
     *ui.chosen.borrow_mut() = zone.to_string();

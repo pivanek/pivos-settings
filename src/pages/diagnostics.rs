@@ -3,7 +3,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Stdio};
 use std::rc::Rc;
@@ -27,6 +27,7 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// A read-only text view in monospace, scrolled (the report, the live log).
 fn text_view() -> (gtk::ScrolledWindow, gtk::TextView) {
     let view = gtk::TextView::builder()
         .editable(false)
@@ -46,6 +47,28 @@ fn text_view() -> (gtk::ScrolledWindow, gtk::TextView) {
     (scroll, view)
 }
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
+struct Ui {
+    /// Collects the report again (`load`); off while it is being collected.
+    refresh: gtk::Button,
+    copy: gtk::Button,
+    /// Saves the report as a file in the home folder.
+    save: gtk::Button,
+    /// Shows or hides the live log, which runs only while it is shown.
+    live: gtk::ToggleButton,
+    status: ui::Status,
+    /// The report: likely problems first, then what each part reports.
+    report: gtk::TextView,
+    /// The frame of the live log, under the report.
+    live_frame: gtk::Frame,
+    live_view: gtk::TextView,
+    live_log: LiveLog,
+    /// The report is collected the first time the page is shown, not when the app starts.
+    loaded: Cell<bool>,
+}
+
+/// Builds the page: the tools, the report, the live log (hidden until it is turned on).
+/// No scrolled page: the report and the log scroll themselves.
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -60,114 +83,107 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         "What the kernel, the compositor and Xwayland report about your displays, with likely \
          problems at the top. Copy or save the report when asking for help.",
     ));
-
-    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    let refresh = gtk::Button::with_label("Refresh");
-    let copy = gtk::Button::with_label("Copy report");
-    let save = gtk::Button::with_label("Save report");
-    let live = gtk::ToggleButton::with_label("Live event log");
-    let status = ui::Status::new();
-    for w in [refresh.upcast_ref::<gtk::Widget>(), copy.upcast_ref(), save.upcast_ref(), live.upcast_ref()] {
-        buttons.append(w);
-    }
-    page.append(&buttons);
-    // its own line under the tools, so it never gets squeezed next to them
-    page.append(status.widget());
-
-    let (report_scroll, report_view) = text_view();
+    let (report_scroll, report) = text_view();
     let (live_scroll, live_view) = text_view();
-    let live_frame = gtk::Frame::builder().label("Live events").child(&live_scroll).visible(false).build();
     live_scroll.set_vexpand(false);
     live_scroll.set_height_request(200);
+    let ui = Rc::new(Ui {
+        refresh: gtk::Button::with_mnemonic("_Refresh"),
+        copy: gtk::Button::with_label("Copy report"),
+        save: gtk::Button::with_label("Save report"),
+        live: gtk::ToggleButton::with_label("Live event log"),
+        status: ui::Status::new(),
+        report,
+        live_frame: gtk::Frame::builder().label("Live events").child(&live_scroll).visible(false).build(),
+        live_view,
+        live_log: LiveLog::default(),
+        loaded: Cell::new(false),
+    });
+
+    let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    buttons.append(&ui.refresh);
+    buttons.append(&ui.copy);
+    buttons.append(&ui.save);
+    buttons.append(&ui.live);
+    page.append(&buttons);
+    // its own line under the tools, so it never gets squeezed next to them
+    page.append(ui.status.widget());
     page.append(&report_scroll);
-    page.append(&live_frame);
+    page.append(&ui.live_frame);
 
-    // ---- report ----
-    let load = {
-        let report_view = report_view.clone();
-        let status = status.clone();
-        let refresh = refresh.clone();
-        move || {
-            refresh.set_sensitive(false);
-            status.info("Collecting…");
-            let report_view = report_view.clone();
-            let status = status.clone();
-            let refresh = refresh.clone();
-            // journalctl and nvidia-smi take a moment: off the GUI thread
-            let task = gtk::gio::spawn_blocking(diag::report);
-            glib::spawn_future_local(async move {
-                let text = task.await.unwrap_or_else(|_| "report failed".into());
-                let buf = report_view.buffer();
-                buf.set_text(&text);
-                // start at the findings, not at the end of the kernel log
-                buf.place_cursor(&buf.start_iter());
-                let mark = buf.create_mark(None, &buf.start_iter(), true);
-                report_view.scroll_mark_onscreen(&mark);
-                buf.delete_mark(&mark);
-                status.clear();
-                refresh.set_sensitive(true);
-            });
-        }
-    };
-    // collected when the page is first shown, not when the app starts
-    let loaded = Rc::new(std::cell::Cell::new(false));
-    {
-        let load = load.clone();
-        page.connect_map(move |_| {
-            if !loaded.replace(true) {
-                load();
-            }
-        });
-    }
-    refresh.connect_clicked(move |_| load());
-
-    let report_text = {
-        let v = report_view.clone();
-        move || {
-            let b = v.buffer();
-            b.text(&b.start_iter(), &b.end_iter(), false).to_string()
-        }
-    };
-    {
-        let report_text = report_text.clone();
-        let status = status.clone();
-        copy.connect_clicked(move |btn| {
-            btn.clipboard().set_text(&report_text());
-            status.info("Report copied to the clipboard");
-        });
-    }
-    {
-        let status = status.clone();
-        save.connect_clicked(move |_| {
-            let stamp = glib::DateTime::now_local()
-                .and_then(|d| d.format("%Y%m%d-%H%M%S"))
-                .map(|s| s.to_string())
-                .unwrap_or_else(|_| "report".into());
-            let path = files::home().join(format!("pivos-display-report-{stamp}.txt"));
-            match std::fs::write(&path, report_text()) {
-                Ok(()) => status.info(&format!("Report saved to {}", path.display())),
-                Err(e) => status.error(&format!("Cannot save {}: {e}", path.display())),
-            }
-        });
-    }
-
-    // ---- live log ----
-    let live_log = Rc::new(LiveLog::default());
-    {
-        let live_log = live_log.clone();
-        let live_view = live_view.clone();
-        live.connect_toggled(move |t| {
-            live_frame.set_visible(t.is_active());
-            if t.is_active() {
-                live_log.start(&live_view);
-            } else {
-                live_log.stop();
-            }
-        });
-    }
-    page.connect_destroy(move |_| live_log.stop());
-
+    connect(&ui, &page);
     page.upcast()
+}
+
+/// What the page does: the report when first shown and on Refresh, Copy, Save, the live
+/// log on and off (and off when the page is destroyed).
+fn connect(ui: &Rc<Ui>, page: &gtk::Box) {
+    let u = ui.clone();
+    page.connect_map(move |_| {
+        if !u.loaded.replace(true) {
+            load(&u);
+        }
+    });
+    let u = ui.clone();
+    ui.refresh.connect_clicked(move |_| load(&u));
+    let u = ui.clone();
+    ui.copy.connect_clicked(move |btn| {
+        btn.clipboard().set_text(&report_text(&u));
+        u.status.info("Report copied to the clipboard");
+    });
+    let u = ui.clone();
+    ui.save.connect_clicked(move |_| save(&u));
+    let u = ui.clone();
+    ui.live.connect_toggled(move |t| {
+        u.live_frame.set_visible(t.is_active());
+        if t.is_active() {
+            u.live_log.start(&u.live_view);
+        } else {
+            u.live_log.stop();
+        }
+    });
+    let u = ui.clone();
+    page.connect_destroy(move |_| u.live_log.stop());
+}
+
+/// Collects the report (off the GUI thread: journalctl and nvidia-smi take a moment) and
+/// shows it from the top.
+fn load(ui: &Rc<Ui>) {
+    ui.refresh.set_sensitive(false);
+    ui.status.info("Collecting…");
+    let ui = ui.clone();
+    let task = gtk::gio::spawn_blocking(diag::report);
+    glib::spawn_future_local(async move {
+        let text = task.await.unwrap_or_else(|_| "report failed".into());
+        let buf = ui.report.buffer();
+        buf.set_text(&text);
+        // start at the findings, not at the end of the kernel log
+        buf.place_cursor(&buf.start_iter());
+        let mark = buf.create_mark(None, &buf.start_iter(), true);
+        ui.report.scroll_mark_onscreen(&mark);
+        buf.delete_mark(&mark);
+        ui.status.clear();
+        ui.refresh.set_sensitive(true);
+    });
+}
+
+/// The report as shown.
+fn report_text(ui: &Ui) -> String {
+    let b = ui.report.buffer();
+    b.text(&b.start_iter(), &b.end_iter(), false).to_string()
+}
+
+/// Save report: ~/pivos-display-report-<date>-<time>.txt.
+fn save(ui: &Ui) {
+    let stamp = glib::DateTime::now_local()
+        .and_then(|d| d.format("%Y%m%d-%H%M%S"))
+        .map(|s| s.to_string())
+        .unwrap_or_else(|_| "report".into());
+    let path = files::home().join(format!("pivos-display-report-{stamp}.txt"));
+    match std::fs::write(&path, report_text(ui)) {
+        Ok(()) => ui.status.info(&format!("Report saved to {}", path.display())),
+        Err(e) => ui.status.error(&format!("Cannot save {}: {e}", path.display())),
+    }
 }
 
 /// Child processes and the GUI poll of the live log.

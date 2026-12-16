@@ -25,6 +25,7 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// Builds the page: a row per kind of file, built again each time the page is shown.
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page("Default Apps", "Which app opens links, folders and files of each kind.");
     let (g, inner) = ui::group("Open with");
@@ -45,6 +46,7 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     scroll.upcast()
 }
 
+/// A kind with a dropdown of the apps that can open it; picking one saves it at once.
 fn kind_row(k: &'static Kind) -> gtk::Box {
     let mut apps = defapps::candidates(k);
     let current = defapps::current(k);

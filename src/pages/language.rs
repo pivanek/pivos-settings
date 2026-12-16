@@ -22,18 +22,33 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// The widgets and lists that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// Installed locales (`locale -a`), in the order of `lang` and of `formats` after
+    /// its first item.
     installed: RefCell<Vec<String>>,
+    /// Locales that can be installed, in the order of `more`.
     available: RefCell<Vec<String>>,
+    /// Display language (LANG).
     lang: gtk::DropDown,
+    /// Formats (LC_TIME and the others): "Same as display language", then `installed`.
     formats: gtk::DropDown,
+    /// A date, a number and an amount of money in the chosen formats.
     preview: gtk::Label,
+    /// Languages that are not installed yet; the list can be searched.
     more: gtk::DropDown,
+    /// Installs the language picked in `more`, in a terminal.
     install: gtk::Button,
-    status: ui::Status,
+    /// Reads the installed languages and the current choice again.
+    reload: gtk::Button,
+    /// Saves the choice (`apply`).
+    apply: gtk::Button,
+    /// Shown after Apply: the language changes at the next login.
     logout: gtk::Button,
+    status: ui::Status,
 }
 
+/// Builds the page: language and formats with a preview, more languages, the footer.
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Language",
@@ -45,13 +60,14 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         available: RefCell::new(Vec::new()),
         lang: gtk::DropDown::from_strings(&[]),
         formats: gtk::DropDown::from_strings(&[]),
-        preview: gtk::Label::builder().xalign(0.0).wrap(true).selectable(true).build(),
-        more: gtk::DropDown::builder().enable_search(true).build(),
+        preview: gtk::Label::builder().xalign(0.0).wrap(true).selectable(true).css_classes(["dim-label"]).build(),
+        more: gtk::DropDown::builder().enable_search(true).hexpand(true).build(),
         install: gtk::Button::with_label("Install…"),
-        status: ui::Status::new(),
+        reload: gtk::Button::with_mnemonic("_Reload"),
+        apply: ui::styled_button("_Apply", ui::ButtonKind::Suggested),
         logout: gtk::Button::builder().label("Log out now").visible(false).margin_start(24).css_classes(["destructive-action"]).build(),
+        status: ui::Status::new(),
     });
-    ui.preview.add_css_class("dim-label");
     // the search in the long list matches the shown names
     ui.more.set_expression(Some(gtk::PropertyExpression::new(
         gtk::StringObject::static_type(),
@@ -66,65 +82,63 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&g);
 
     let (g, inner) = ui::group("More languages");
-    let hint = ui::dim("Installing a language asks for your password in a terminal. Press Reload when it is done.");
     let more_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    ui.more.set_hexpand(true);
     more_row.append(&ui.more);
     more_row.append(&ui.install);
     inner.append(&more_row);
-    inner.append(&hint);
+    inner.append(&ui::dim("Installing a language asks for your password in a terminal. Press Reload when it is done."));
     page.append(&g);
 
-    let buttons = ui::footer();
-    let reload = gtk::Button::with_label("Reload");
-    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
-    buttons.append(&reload);
-    buttons.append(&apply);
-    buttons.append(ui.status.widget());
-    buttons.append(&ui.logout);
+    let footer = ui::footer();
+    footer.append(&ui.reload);
+    footer.append(&ui.apply);
+    footer.append(ui.status.widget());
+    footer.append(&ui.logout);
 
+    // before connect: filling the dropdowns would update the preview for each change
     load(&ui);
-    for dd in [&ui.lang, &ui.formats] {
-        let ui = ui.clone();
-        dd.connect_selected_notify(move |_| update_preview(&ui));
-    }
-    {
-        let ui = ui.clone();
-        reload.connect_clicked(move |_| load(&ui));
-    }
-    {
-        let ui = ui.clone();
-        apply.connect_clicked(move |_| {
-            let installed = ui.installed.borrow();
-            let Some(lang) = installed.get(ui.lang.selected() as usize) else { return };
-            let formats = (ui.formats.selected() as usize).checked_sub(1).and_then(|i| installed.get(i));
-            match locale::save(lang, formats.map(String::as_str)) {
-                Ok(()) => {
-                    ui.status.info("Saved. Log out and back in to use it everywhere.");
-                    ui.logout.set_visible(true);
-                }
-                Err(e) => ui.status.error(&e),
-            }
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.install.clone().connect_clicked(move |_| {
-            let Some(l) = ui.available.borrow().get(ui.more.selected() as usize).cloned() else { return };
-            ui.status.terminal(&locale::install_script(&l), &format!("install {}", locale::name(&l)));
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.logout.clone().connect_clicked(move |_| {
-            if let Err(e) = labwc::log_out() {
-                ui.status.error(&e);
-            }
-        });
-    }
-    ui::with_footer(&scroll, &buttons)
+    connect(&ui);
+    ui::with_footer(&scroll, &footer)
 }
 
+/// What the page does: the preview follows the dropdowns, Reload, Apply, Install, Log out.
+fn connect(ui: &Rc<Ui>) {
+    for dd in [&ui.lang, &ui.formats] {
+        let u = ui.clone();
+        dd.connect_selected_notify(move |_| update_preview(&u));
+    }
+    let u = ui.clone();
+    ui.reload.connect_clicked(move |_| load(&u));
+    let u = ui.clone();
+    ui.apply.connect_clicked(move |_| apply(&u));
+    let u = ui.clone();
+    ui.install.connect_clicked(move |_| {
+        let Some(l) = u.available.borrow().get(u.more.selected() as usize).cloned() else { return };
+        u.status.terminal(&locale::install_script(&l), &format!("install {}", locale::name(&l)));
+    });
+    let u = ui.clone();
+    ui.logout.connect_clicked(move |_| {
+        if let Err(e) = labwc::log_out() {
+            u.status.error(&e);
+        }
+    });
+}
+
+/// Apply: saves the language and formats to ~/.config/locale.conf.
+fn apply(ui: &Ui) {
+    let installed = ui.installed.borrow();
+    let Some(lang) = installed.get(ui.lang.selected() as usize) else { return };
+    let formats = (ui.formats.selected() as usize).checked_sub(1).and_then(|i| installed.get(i));
+    match locale::save(lang, formats.map(String::as_str)) {
+        Ok(()) => {
+            ui.status.info("Saved. Log out and back in to use it everywhere.");
+            ui.logout.set_visible(true);
+        }
+        Err(e) => ui.status.error(&e),
+    }
+}
+
+/// Lists the installed and installable languages and selects the current ones.
 fn load(ui: &Rc<Ui>) {
     let installed = locale::installed();
     let available = locale::available(&installed);
@@ -154,6 +168,7 @@ fn load(ui: &Rc<Ui>) {
     update_preview(ui);
 }
 
+/// Shows a date, a number and money in the chosen formats (off the GUI thread).
 fn update_preview(ui: &Rc<Ui>) {
     let installed = ui.installed.borrow();
     let f = ui.formats.selected() as usize;

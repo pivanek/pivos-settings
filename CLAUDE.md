@@ -55,6 +55,12 @@ Nová stránka: modul v `src/pages/` s konstantou `PAGE` (id, title, section, ic
 anglicky i česky, available, build; `available` skryje stránku volitelné součásti, když chybí) a řádek v `all()`. Stránky jedné sekce musí být vedle sebe, hlídá
 to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
 
+Tvar stránky (všechny kromě malých `about` a `apps`): `struct Ui` s popsanými widgety a
+stavem, které používají funkce mimo `build`, sdílený přes `Rc`. `build` jen staví a na konci
+volá `connect`, který napojí signály stylem `let u = ui.clone(); x.connect_…(move |_| f(&u));`.
+Delší obsluha je pojmenovaná funkce s popisem (`apply`, `save`, `refresh`, …). Reload,
+Refresh a Apply mají zkratku (`with_mnemonic("_Reload")`, `styled_button("_Apply", …)`).
+
 ## Pravidla kódu
 
 - Rozhraní, komentáře a hlášky anglicky; odpovědi v chatu česky.
@@ -64,7 +70,7 @@ to test. Pak přidat stránku do seznamu v `PivOS/tests/pivos-test` a do README.
   vektorové (některé „legacy“ ikony v Adwaita mají vložené velké obrázky, jedna stála
   29 MB) a vlastní obrázky v PNG (SVG spouští pomocný proces). Spotřebu měřit, neodhadovat:
   po každé změně kódu `cargo build --release && tools/measure-ram.sh` (nová stránka se
-  přidá do argumentů). Prosinec 2026: 55–59 MB RSS, ~32 MB PSS na každé stránce.
+  přidá do argumentů). Prosinec 2026: 55–60 MB RSS, 34–37 MB PSS na každé stránce.
 - Jen nativní GTK widgety. Vzhled „Dev Console“: záznam je v `DESIGN.md` a
   `.impeccable/` v repozitáři PivOS. Barvy jen přes tokeny `pv_*`, aby fungovaly palety.
 - Uživatelovy soubory se nepřepisují: zapisuje se do `~/.config/pivos/`, labwc

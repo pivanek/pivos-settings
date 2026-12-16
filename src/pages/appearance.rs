@@ -23,18 +23,33 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// The main window: drawn again in the new colours after Apply; dialogs go over it.
     win: gtk::ApplicationWindow,
     palettes: RefCell<Vec<(Palette, bool)>>, // (palette, is custom)
+    /// The palette picked on a card (Apply uses it).
     selected: RefCell<String>,
+    /// The palette the desktop uses now.
     applied: RefCell<String>,
+    /// A card per palette with its preview (`card`).
     cards: gtk::FlowBox,
+    /// Opens the selected palette in the editor; for custom palettes only.
     edit: gtk::Button,
+    /// Deletes the selected custom palette (not the one in use).
     delete: gtk::Button,
-    status: ui::Status,
+    /// Says when the selected palette is not in use, or no theme is applied yet.
     hint: gtk::Label,
+    /// A copy of the selected palette in the editor.
+    new: gtk::Button,
+    import: gtk::Button,
+    export: gtk::Button,
+    /// Applies the selected palette to the whole desktop (`apply`).
+    apply: gtk::Button,
+    status: ui::Status,
 }
 
+/// Builds the page: the palette cards with their tools, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Appearance",
@@ -56,106 +71,105 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
             .build(),
         edit: gtk::Button::with_label("Edit…"),
         delete: ui::styled_button("Delete", ui::ButtonKind::Destructive),
+        hint: gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["warning-text"]).build(),
+        new: gtk::Button::builder().label("New palette…").tooltip_text("Start from the selected palette").build(),
+        import: gtk::Button::builder().label("Import…").tooltip_text("Add a palette from a .json file").build(),
+        export: gtk::Button::builder()
+            .label("Export…")
+            .tooltip_text("Save the selected palette as a .json file to share it")
+            .build(),
+        apply: ui::styled_button("_Apply", ui::ButtonKind::Suggested),
         status: ui::Status::new(),
-        hint: gtk::Label::builder().xalign(0.0).wrap(true).build(),
     });
-    ui.hint.add_css_class("warning-text");
 
     let (g, inner) = ui::group("Theme");
     inner.append(&ui.cards);
     inner.append(&ui.hint);
     let tools = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let new = gtk::Button::with_label("New palette…");
-    new.set_tooltip_text(Some("Start from the selected palette"));
-    tools.append(&new);
+    tools.append(&ui.new);
     tools.append(&ui.edit);
-    let import = gtk::Button::with_label("Import…");
-    import.set_tooltip_text(Some("Add a palette from a .json file"));
-    let export = gtk::Button::with_label("Export…");
-    export.set_tooltip_text(Some("Save the selected palette as a .json file to share it"));
-    tools.append(&import);
-    tools.append(&export);
+    tools.append(&ui.import);
+    tools.append(&ui.export);
     ui.delete.set_margin_start(24);
     tools.append(&ui.delete);
     inner.append(&tools);
     page.append(&g);
 
     let footer = ui::footer();
-    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
-    footer.append(&apply);
+    footer.append(&ui.apply);
     footer.append(ui.status.widget());
 
     *ui.applied.borrow_mut() = theme::current().name;
     *ui.selected.borrow_mut() = ui.applied.borrow().clone();
     load(&ui);
-
-    {
-        let ui = ui.clone();
-        import.connect_clicked(move |_| import_dialog(&ui));
-    }
-    {
-        let ui = ui.clone();
-        export.connect_clicked(move |_| export_dialog(&ui));
-    }
-    {
-        let ui = ui.clone();
-        new.connect_clicked(move |_| {
-            let mut p = selected_palette(&ui);
-            p.name = unique_name(&ui, &format!("{} copy", p.name));
-            editor(&ui, p, None);
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.edit.clone().connect_clicked(move |_| {
-            let p = selected_palette(&ui);
-            let old = p.name.clone();
-            editor(&ui, p, Some(old));
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.delete.clone().connect_clicked(move |_| {
-            let name = ui.selected.borrow().clone();
-            match theme::delete_custom(&name) {
-                Ok(()) => {
-                    ui::log(ui::Event::Warn, &format!("Palette \"{name}\" deleted"));
-                    *ui.selected.borrow_mut() = ui.applied.borrow().clone();
-                    load(&ui);
-                }
-                Err(e) => ui.status.error(&e),
-            }
-        });
-    }
-    {
-        let ui = ui.clone();
-        apply.connect_clicked(move |b| {
-            let p = selected_palette(&ui);
-            b.set_sensitive(false);
-            ui.status.info("Applying…");
-            let (u, b) = (ui.clone(), b.clone());
-            let name = p.name.clone();
-            ui::bg(move || theme::apply(&p), move |r| {
-                b.set_sensitive(true);
-                match r {
-                    Ok(notes) => {
-                        ui::reload_theme();
-                        u.win.queue_draw();
-                        *u.applied.borrow_mut() = name.clone();
-                        u.status.done(&format!("Theme \"{name}\" applied to the desktop"));
-                        for n in notes {
-                            ui::log(ui::Event::Warn, &n);
-                        }
-                        load(&u);
-                    }
-                    Err(e) => u.status.error(&e),
-                }
-            });
-        });
-    }
+    connect(&ui);
     ui::with_footer(&scroll, &footer)
 }
 
+/// What the page does: the palette tools and Apply (a card selects itself, see `card`).
+fn connect(ui: &Rc<Ui>) {
+    let u = ui.clone();
+    ui.import.connect_clicked(move |_| import_dialog(&u));
+    let u = ui.clone();
+    ui.export.connect_clicked(move |_| export_dialog(&u));
+    let u = ui.clone();
+    ui.new.connect_clicked(move |_| {
+        let mut p = selected_palette(&u);
+        p.name = unique_name(&u, &format!("{} copy", p.name));
+        editor(&u, p, None);
+    });
+    let u = ui.clone();
+    ui.edit.connect_clicked(move |_| {
+        let p = selected_palette(&u);
+        let old = p.name.clone();
+        editor(&u, p, Some(old));
+    });
+    let u = ui.clone();
+    ui.delete.connect_clicked(move |_| delete(&u));
+    let u = ui.clone();
+    ui.apply.connect_clicked(move |_| apply(&u));
+}
+
+/// Deletes the selected custom palette; the applied one is selected instead.
+fn delete(ui: &Rc<Ui>) {
+    let name = ui.selected.borrow().clone();
+    match theme::delete_custom(&name) {
+        Ok(()) => {
+            ui::log(ui::Event::Warn, &format!("Palette \"{name}\" deleted"));
+            *ui.selected.borrow_mut() = ui.applied.borrow().clone();
+            load(ui);
+        }
+        Err(e) => ui.status.error(&e),
+    }
+}
+
+/// Apply: writes the selected palette for the whole desktop and reloads it (off the GUI
+/// thread); this window takes the new colours too.
+fn apply(ui: &Rc<Ui>) {
+    let p = selected_palette(ui);
+    ui.apply.set_sensitive(false);
+    ui.status.info("Applying…");
+    let u = ui.clone();
+    let name = p.name.clone();
+    ui::bg(move || theme::apply(&p), move |r| {
+        u.apply.set_sensitive(true);
+        match r {
+            Ok(notes) => {
+                ui::reload_theme();
+                u.win.queue_draw();
+                *u.applied.borrow_mut() = name.clone();
+                u.status.done(&format!("Theme \"{name}\" applied to the desktop"));
+                for n in notes {
+                    ui::log(ui::Event::Warn, &n);
+                }
+                load(&u);
+            }
+            Err(e) => u.status.error(&e),
+        }
+    });
+}
+
+/// The palette picked on a card (the applied one when it is gone).
 fn selected_palette(ui: &Ui) -> Palette {
     let name = ui.selected.borrow().clone();
     ui.palettes
@@ -166,6 +180,7 @@ fn selected_palette(ui: &Ui) -> Palette {
         .unwrap_or_else(theme::current)
 }
 
+/// `base`, or `base 2`, `base 3`, … when a palette is called so already.
 fn unique_name(ui: &Ui, base: &str) -> String {
     let taken = |n: &str| ui.palettes.borrow().iter().any(|(p, _)| p.name.eq_ignore_ascii_case(n));
     if !taken(base) {
@@ -174,6 +189,7 @@ fn unique_name(ui: &Ui, base: &str) -> String {
     (2..).map(|i| format!("{base} {i}")).find(|n| !taken(n)).unwrap()
 }
 
+/// Reads the palettes and shows a card for each, with the tools on or off.
 fn load(ui: &Rc<Ui>) {
     let mut all: Vec<(Palette, bool)> = theme::builtin().into_iter().map(|p| (p, false)).collect();
     all.extend(theme::custom().into_iter().map(|p| (p, true)));
@@ -259,6 +275,7 @@ fn preview(p: &Palette, height: i32) -> gtk::DrawingArea {
     area
 }
 
+/// A card for palette `p`: its preview, name and kind; a click selects it.
 fn card(ui: &Rc<Ui>, p: &Palette, selected: bool, applied: bool) -> gtk::Button {
     let b = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -438,6 +455,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
 
 const PALETTE_FILES: ui::FileKind = ui::FileKind { name: "PivOS palette (*.json)", patterns: &["*.json"] };
 
+/// Import…: adds a palette from a .json file and selects it.
 fn import_dialog(ui: &Rc<Ui>) {
     let u = ui.clone();
     ui::open_file(&ui.win, "Import a palette", &PALETTE_FILES, move |path| match theme::import(&path) {
@@ -450,6 +468,7 @@ fn import_dialog(ui: &Rc<Ui>) {
     });
 }
 
+/// Export…: saves the selected palette as a .json file.
 fn export_dialog(ui: &Rc<Ui>) {
     let p = selected_palette(ui);
     let file_name = format!(

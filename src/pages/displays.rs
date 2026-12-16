@@ -57,17 +57,26 @@ struct State {
     selected: usize,
 }
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// For the confirmation dialog over it.
     win: gtk::ApplicationWindow,
+    /// The outputs as the compositor reports them and the settings being edited.
     state: RefCell<State>,
     updating: Cell<bool>, // set while the form is filled from the state
+    /// How the preview maps the layout to its pixels (for clicks and drags).
     view: Cell<Option<View>>,
     frozen_view: Cell<Option<View>>, // kept while dragging so the preview doesn't rescale
+    /// The display being dragged in the preview.
     drag: RefCell<Option<Drag>>,
+    /// The resolutions of the selected display, in the order of `resolution`.
     resolutions: RefCell<Vec<(i32, i32)>>,
+    /// The refresh rates of the selected resolution, in the order of `refresh`.
     rates: RefCell<Vec<f64>>,
 
+    /// The preview: a rectangle per display, dragged to arrange them (`draw`).
     area: gtk::DrawingArea,
+    /// The display the form below edits.
     output: gtk::DropDown,
     enabled: gtk::Switch,
     resolution: gtk::DropDown,
@@ -78,11 +87,16 @@ struct Ui {
     pos_y: gtk::SpinButton,
     vrr: gtk::Switch,
     primary: gtk::Switch,
+    /// What is wrong with the layout (overlaps, displays the mouse cannot reach).
     problems: gtk::Label,
-    status: ui::Status,
+    /// Reads the outputs from the compositor again (`load`).
+    reload: gtk::Button,
+    /// Applies, then asks to keep the settings (`apply`, `confirm`).
     apply: gtk::Button,
+    status: ui::Status,
 }
 
+/// Builds the page: the preview, the form of the selected display, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let page = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
@@ -136,8 +150,9 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         vrr: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         primary: gtk::Switch::builder().halign(gtk::Align::Start).build(),
         problems,
-        status: ui::Status::new(),
+        reload: gtk::Button::with_mnemonic("_Reload"),
         apply: ui::styled_button("_Apply", ui::ButtonKind::Suggested),
+        status: ui::Status::new(),
     });
 
     // ---- form ----
@@ -171,13 +186,12 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&grid);
     page.append(&g);
 
-    let buttons = ui::footer();
-    let reload = gtk::Button::with_label("Reload");
-    buttons.append(&reload);
-    buttons.append(&ui.apply);
-    buttons.append(ui.status.widget());
+    let footer = ui::footer();
+    footer.append(&ui.reload);
+    footer.append(&ui.apply);
+    footer.append(ui.status.widget());
 
-    connect(&ui, &reload);
+    connect(&ui);
     load(&ui);
 
     let scroll = gtk::ScrolledWindow::builder()
@@ -185,7 +199,7 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
         .build();
-    ui::with_footer(&scroll, &buttons)
+    ui::with_footer(&scroll, &footer)
 }
 
 /// Reads the outputs from the compositor; the primary flag from the saved
@@ -350,7 +364,9 @@ fn edit(ui: &Rc<Ui>, f: impl FnOnce(&mut OutputConf)) {
     changed(ui);
 }
 
-fn connect(ui: &Rc<Ui>, reload: &gtk::Button) {
+/// What the page does: each form control edits the selected display (`edit`), Reload,
+/// Apply, and drawing and dragging in the preview.
+fn connect(ui: &Rc<Ui>) {
     let u = ui.clone();
     ui.output.connect_selected_notify(move |dd| {
         if u.updating.get() || dd.selected() == gtk::INVALID_LIST_POSITION {
@@ -438,7 +454,7 @@ fn connect(ui: &Rc<Ui>, reload: &gtk::Button) {
     });
 
     let u = ui.clone();
-    reload.connect_clicked(move |_| {
+    ui.reload.connect_clicked(move |_| {
         u.status.clear();
         load(&u);
     });
@@ -465,11 +481,13 @@ fn connect(ui: &Rc<Ui>, reload: &gtk::Button) {
 
 // ---- preview drawing and dragging ----
 
+/// Where `c` is in the layout and how big: (x, y, width, height) in logical pixels.
 fn rect(c: &OutputConf) -> (f64, f64, f64, f64) {
     let (w, h) = c.logical_size();
     (c.x as f64, c.y as f64, w as f64, h as f64)
 }
 
+/// The scale and offset that fit all displays that are on into a preview of `w` × `h`.
 fn compute_view(confs: &[OutputConf], w: f64, h: f64) -> Option<View> {
     let on: Vec<_> = confs.iter().filter(|c| c.enabled).map(rect).collect();
     if on.is_empty() {
@@ -488,6 +506,7 @@ fn compute_view(confs: &[OutputConf], w: f64, h: f64) -> Option<View> {
     })
 }
 
+/// Draws the preview: a rectangle per display, the selected one highlighted.
 fn draw(ui: &Rc<Ui>, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, h: f64) {
     let st = ui.state.borrow();
     let view = ui.frozen_view.get().or_else(|| compute_view(&st.confs, w, h));
@@ -561,6 +580,7 @@ fn draw(ui: &Rc<Ui>, area: &gtk::DrawingArea, cr: &gtk::cairo::Context, w: f64, 
     }
 }
 
+/// A press in the preview: selects the display under it and starts dragging it.
 fn drag_begin(ui: &Rc<Ui>, x: f64, y: f64) {
     let Some(v) = ui.view.get() else { return };
     let hit = {
@@ -582,6 +602,7 @@ fn drag_begin(ui: &Rc<Ui>, x: f64, y: f64) {
     fill_form(ui);
 }
 
+/// Moves the dragged display, snapped to the edges of the others.
 fn drag_update(ui: &Rc<Ui>, dx: f64, dy: f64) {
     let Some(v) = ui.frozen_view.get() else { return };
     let (i, nx, ny) = {
@@ -633,6 +654,7 @@ fn snap(confs: &[OutputConf], index: usize, x: f64, y: f64, threshold: f64) -> (
 
 // ---- apply with confirmation ----
 
+/// Apply: tests the settings with the compositor, applies them and asks to keep them.
 fn apply(ui: &Rc<Ui>) {
     let new = ui.state.borrow().confs.clone();
     // what the compositor has right now, to go back to
@@ -650,6 +672,7 @@ fn apply(ui: &Rc<Ui>) {
     confirm(ui, new, before);
 }
 
+/// Asks to keep the applied settings; without an answer they go back after `CONFIRM_SECONDS`.
 fn confirm(ui: &Rc<Ui>, new: Vec<OutputConf>, before: Vec<OutputConf>) {
     let dialog = ui::Dialog::new(&ui.win, "Keep display settings?", 380);
     let label = gtk::Label::builder().xalign(0.0).build();
@@ -723,6 +746,7 @@ fn confirm(ui: &Rc<Ui>, new: Vec<OutputConf>, before: Vec<OutputConf>) {
     dialog.present();
 }
 
+/// Keep changes: saves the layout for every login and sets the X11 primary display.
 fn keep_settings(ui: &Rc<Ui>, new: &[OutputConf]) {
     let mut outputs = new.to_vec();
     displays::normalize(&mut outputs);

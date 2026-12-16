@@ -19,8 +19,9 @@ pub fn bg<T: Send + 'static>(
     });
 }
 
-/// While `widget` is shown, runs a monitoring command (pactl subscribe, nmcli monitor)
-/// and calls `changed` on the GUI thread after it prints something (at most every 300 ms).
+/// Keeps `widget` up to date while it is shown: calls `changed` when it is shown, then
+/// runs a monitoring command (pactl subscribe, nmcli monitor) and calls `changed` again
+/// on the GUI thread after it prints something (at most every 300 ms).
 pub fn watch(
     widget: &impl IsA<gtk::Widget>,
     program: &'static str,
@@ -37,6 +38,7 @@ pub fn watch(
     {
         let running = running.clone();
         widget.connect_map(move |_| {
+            changed();
             if running.borrow().is_some() {
                 return;
             }

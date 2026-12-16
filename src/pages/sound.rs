@@ -37,17 +37,25 @@ struct Volume {
     touched: Rc<Cell<Option<Instant>>>,
 }
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// The state shown last: tells a changed volume (updated in place) from a new device
+    /// or app (the sections are built again), see `structure`.
     last: RefCell<Option<Audio>>,
+    /// True while the page sets values itself: the handlers then send nothing to PipeWire.
     updating: Cell<bool>,
+    /// Sliders and mute buttons by "kind:target" (sink:…, source:…, sink-input:…).
     volumes: RefCell<HashMap<String, Volume>>,
     output: gtk::Box,
     input: gtk::Box,
+    /// Apps playing sound, each with its own volume.
     apps: gtk::Box,
+    /// Sound cards with more than one profile (HDMI or analog, …).
     cards: gtk::Box,
     status: ui::Status,
 }
 
+/// Builds the page: output, input, applications and devices, each filled by `rebuild`.
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page("Sound", "Where sound plays and how loud.");
     let ui = Rc::new(Ui {
@@ -71,23 +79,24 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         page.append(&g);
     }
     page.append(ui.status.widget());
-
-    let refresh = {
-        let ui = ui.clone();
-        move || {
-            let ui = ui.clone();
-            ui::bg(audio::query, move |r| match r {
-                Ok(a) => show(&ui, a),
-                Err(e) => ui.status.error(&format!("{e} (is PipeWire running?)")),
-            });
-        }
-    };
-    {
-        let refresh = refresh.clone();
-        page.connect_map(move |_| refresh());
-    }
-    ui::watch(&page, "pactl", &["subscribe"], refresh);
+    connect(&ui, &page);
     scroll.upcast()
+}
+
+/// What the page does: reads the state when shown and after every change PipeWire
+/// reports while it is shown (another app, a plugged headset, the volume keys).
+fn connect(ui: &Rc<Ui>, page: &gtk::Box) {
+    let u = ui.clone();
+    ui::watch(page, "pactl", &["subscribe"], move || refresh(&u));
+}
+
+/// Reads the state from PipeWire (off the GUI thread) and shows it.
+fn refresh(ui: &Rc<Ui>) {
+    let ui = ui.clone();
+    ui::bg(audio::query, move |r| match r {
+        Ok(a) => show(&ui, a),
+        Err(e) => ui.status.error(&format!("{e} (is PipeWire running?)")),
+    });
 }
 
 /// What decides the layout; volumes and mute are updated in place.
@@ -105,6 +114,7 @@ fn structure(a: &Audio) -> String {
     )
 }
 
+/// Shows `a`: volumes in place when only they changed, otherwise all sections again.
 fn show(ui: &Rc<Ui>, a: Audio) {
     ui.status.clear();
     let same = ui.last.borrow().as_ref().is_some_and(|l| structure(l) == structure(&a));
@@ -137,6 +147,7 @@ fn show(ui: &Rc<Ui>, a: Audio) {
     *ui.last.borrow_mut() = Some(a);
 }
 
+/// Builds the four sections again from `a`.
 fn rebuild(ui: &Rc<Ui>, a: &Audio) {
     ui.updating.set(true);
     ui.volumes.borrow_mut().clear();
@@ -167,28 +178,12 @@ fn rebuild(ui: &Rc<Ui>, a: &Audio) {
     let mut any_card = false;
     for c in a.cards.iter().filter(|c| c.profiles.len() > 1) {
         any_card = true;
-        let names: Vec<String> = c
-            .profiles
-            .iter()
-            .map(|p| {
-                if p.available { p.description.clone() } else { format!("{} (unplugged)", p.description) }
-            })
-            .collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let dd = gtk::DropDown::from_strings(&names);
-        if let Some(i) = c.profiles.iter().position(|p| p.name == c.active) {
-            dd.set_selected(i as u32);
-        }
+        let names: Vec<String> = c.profiles.iter().map(|p| plugged(&p.description, p.available)).collect();
+        let selected = c.profiles.iter().position(|p| p.name == c.active);
         let card = c.name.clone();
         let profiles: Vec<String> = c.profiles.iter().map(|p| p.name.clone()).collect();
-        let u = ui.clone();
-        dd.connect_selected_notify(move |dd| {
-            if u.updating.get() {
-                return;
-            }
-            if let Some(p) = profiles.get(dd.selected() as usize) {
-                audio::run(vec!["set-card-profile".into(), card.clone(), p.clone()]);
-            }
+        let dd = dropdown(ui, &names, selected, move |i| {
+            audio::run(vec!["set-card-profile".into(), card.clone(), profiles[i].clone()]);
         });
         ui.cards.append(&ui::row(&c.description, &dd));
     }
@@ -209,49 +204,48 @@ fn device_section(ui: &Rc<Ui>, b: &gtk::Box, kind: &'static str, devs: &[Device]
         b.append(&ui::dim(none));
         return;
     }
-    let names: Vec<&str> = devs.iter().map(|d| d.description.as_str()).collect();
-    let dd = gtk::DropDown::from_strings(&names);
+    let names: Vec<String> = devs.iter().map(|d| d.description.clone()).collect();
     let cur = devs.iter().position(|d| d.name == default).unwrap_or(0);
-    dd.set_selected(cur as u32);
     let ids: Vec<String> = devs.iter().map(|d| d.name.clone()).collect();
-    {
-        let u = ui.clone();
-        dd.connect_selected_notify(move |dd| {
-            if u.updating.get() {
-                return;
-            }
-            if let Some(n) = ids.get(dd.selected() as usize) {
-                audio::run(vec![format!("set-default-{kind}"), n.clone()]);
-            }
-        });
-    }
+    let dd = dropdown(ui, &names, Some(cur), move |i| {
+        audio::run(vec![format!("set-default-{kind}"), ids[i].clone()]);
+    });
     b.append(&ui::row("Device", &dd));
     let d = &devs[cur];
     if d.ports.len() > 1 {
-        let names: Vec<String> = d
-            .ports
-            .iter()
-            .map(|p| if p.available { p.description.clone() } else { format!("{} (unplugged)", p.description) })
-            .collect();
-        let names: Vec<&str> = names.iter().map(String::as_str).collect();
-        let pd = gtk::DropDown::from_strings(&names);
-        if let Some(i) = d.ports.iter().position(|p| p.name == d.active_port) {
-            pd.set_selected(i as u32);
-        }
+        let names: Vec<String> = d.ports.iter().map(|p| plugged(&p.description, p.available)).collect();
+        let selected = d.ports.iter().position(|p| p.name == d.active_port);
         let dev = d.name.clone();
         let ports: Vec<String> = d.ports.iter().map(|p| p.name.clone()).collect();
-        let u = ui.clone();
-        pd.connect_selected_notify(move |pd| {
-            if u.updating.get() {
-                return;
-            }
-            if let Some(p) = ports.get(pd.selected() as usize) {
-                audio::run(vec![format!("set-{kind}-port"), dev.clone(), p.clone()]);
-            }
+        let pd = dropdown(ui, &names, selected, move |i| {
+            audio::run(vec![format!("set-{kind}-port"), dev.clone(), ports[i].clone()]);
         });
         b.append(&ui::row("Connector", &pd));
     }
     b.append(&volume_control(ui, kind, &d.name, d.volume, d.mute));
+}
+
+/// A dropdown of `names` with `selected` chosen. Picking another item calls `pick` with
+/// its index, but not while the page sets the values itself (`updating`).
+fn dropdown(ui: &Rc<Ui>, names: &[String], selected: Option<usize>, pick: impl Fn(usize) + 'static) -> gtk::DropDown {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let dd = gtk::DropDown::from_strings(&names);
+    if let Some(i) = selected {
+        dd.set_selected(i as u32);
+    }
+    let (u, count) = (ui.clone(), names.len());
+    dd.connect_selected_notify(move |dd| {
+        let i = dd.selected() as usize;
+        if !u.updating.get() && i < count {
+            pick(i);
+        }
+    });
+    dd
+}
+
+/// The name of a port or profile, marked when nothing is plugged in there.
+fn plugged(description: &str, available: bool) -> String {
+    if available { description.to_string() } else { format!("{description} (unplugged)") }
 }
 
 /// Slider (0-150 %) and mute button; changes are sent at most every 60 ms.

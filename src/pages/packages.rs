@@ -28,31 +28,50 @@ pub const PAGE: Page = Page {
     build,
 };
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
     /// what is shown, None before the first load
     shown: RefCell<Option<State>>,
+    /// pacman is being asked: another load waits for it
     loading: Cell<bool>,
     filter: gtk::SearchEntry,
+    /// Applications only, or all installed packages.
     kind: gtk::DropDown,
+    /// The packages that match the filter (`show_list`).
     list: gtk::Box,
+    /// How many packages the list shows.
     count: gtk::Label,
+    /// The version of this app.
     version: gtk::Label,
+    /// What Check for updates found (`note`).
     update_note: gtk::Label,
     check: gtk::Button,
+    /// Installs the update found; its label says how.
     update: gtk::Button,
+    /// Where this app came from (repository, GitHub package, a build of its sources).
     source: RefCell<Source>,
     /// what the update button runs
     script: RefCell<Option<String>>,
     /// an update was started in a terminal: look at the result when the window is used again
     updating: Cell<bool>,
+    /// Count and size of the unused dependencies.
     unused: gtk::Label,
+    /// Their names.
+    unused_names: gtk::Label,
     remove_unused: gtk::Button,
+    /// Count and size of the package cache.
     cache: gtk::Label,
+    /// Deletes old versions from the cache.
     clean: gtk::Button,
+    /// Deletes the whole cache.
     empty: gtk::Button,
+    /// Reads the packages again (`load`).
+    reload: gtk::Button,
     status: ui::Status,
 }
 
+/// Builds the page: this app's version and updates, unused dependencies, the package
+/// cache, the installed packages, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Packages",
@@ -74,10 +93,12 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         script: RefCell::new(None),
         updating: Cell::new(false),
         unused: ui::value(),
-        remove_unused: gtk::Button::with_label("Remove unused…"),
+        unused_names: ui::dim(""),
+        remove_unused: gtk::Button::builder().label("Remove unused…").halign(gtk::Align::Start).build(),
         cache: ui::value(),
         clean: gtk::Button::with_label("Delete old packages…"),
         empty: gtk::Button::builder().label("Delete everything…").css_classes(["destructive-action"]).margin_start(24).build(),
+        reload: gtk::Button::with_mnemonic("_Reload"),
         status: ui::Status::new(),
     });
 
@@ -94,10 +115,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
 
     let (g, inner) = ui::group("Unused dependencies");
     inner.append(&ui::row("Installed for something that is gone", &ui.unused));
-    let names = ui::dim("");
-    names.set_selectable(true);
-    inner.append(&names);
-    ui.remove_unused.set_halign(gtk::Align::Start);
+    ui.unused_names.set_selectable(true);
+    inner.append(&ui.unused_names);
     inner.append(&ui.remove_unused);
     page.append(&g);
 
@@ -123,77 +142,53 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&g);
 
     let footer = ui::footer();
-    let reload = gtk::Button::with_label("Reload");
-    footer.append(&reload);
+    footer.append(&ui.reload);
     footer.append(ui.status.widget());
 
-    {
-        let ui = ui.clone();
-        ui.filter.clone().connect_search_changed(move |_| show_list(&ui));
-    }
-    {
-        let ui = ui.clone();
-        ui.kind.clone().connect_selected_notify(move |_| show_list(&ui));
-    }
-    {
-        let ui = ui.clone();
-        ui.check.clone().connect_clicked(move |_| check_updates(&ui));
-    }
-    {
-        let ui = ui.clone();
-        ui.update.clone().connect_clicked(move |_| {
-            let Some(script) = ui.script.borrow().clone() else { return };
-            if ui.status.terminal(&script, "install the update") {
-                ui.updating.set(true);
-            }
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui::on_return(win, move || {
-            if ui.updating.get() {
-                let ui = ui.clone();
-                ui::bg(update::source, move |s| show_source(&ui, s));
-            }
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.remove_unused.clone().connect_clicked(move |_| {
-            let names = ui.shown.borrow().as_ref().map(|s| s.unused.iter().map(|p| p.name.clone()).collect::<Vec<_>>());
-            run(&ui, names.and_then(|n| packages::remove_script(&n)), "unused dependencies");
-        });
-    }
-    {
-        let ui = ui.clone();
-        ui.clean.clone().connect_clicked(move |_| run(&ui, Some(packages::CLEAN_CACHE.into()), "old cached packages"));
-    }
-    {
-        let ui = ui.clone();
-        ui.empty.clone().connect_clicked(move |_| run(&ui, Some(packages::EMPTY_CACHE.into()), "the package cache"));
-    }
-    let load = {
-        let ui = ui.clone();
-        Rc::new(move || load(&ui, &names))
-    };
-    {
-        let load = load.clone();
-        reload.connect_clicked(move |_| load());
-    }
-    {
-        let load = load.clone();
-        scroll.connect_map(move |_| load());
-    }
-    // back from the terminal
-    {
-        let scroll = scroll.clone();
-        ui::on_return(win, move || {
-            if scroll.is_mapped() {
-                load();
-            }
-        });
-    }
+    connect(&ui, &scroll, win);
     ui::with_footer(&scroll, &footer)
+}
+
+/// What the page does: reads the packages when shown, on Reload and after a terminal;
+/// the filter, updates and the remove buttons.
+fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow, win: &gtk::ApplicationWindow) {
+    let u = ui.clone();
+    scroll.connect_map(move |_| load(&u));
+    let u = ui.clone();
+    ui.reload.connect_clicked(move |_| load(&u));
+    let u = ui.clone();
+    ui.filter.connect_search_changed(move |_| show_list(&u));
+    let u = ui.clone();
+    ui.kind.connect_selected_notify(move |_| show_list(&u));
+    let u = ui.clone();
+    ui.check.connect_clicked(move |_| check_updates(&u));
+    let u = ui.clone();
+    ui.update.connect_clicked(move |_| {
+        let Some(script) = u.script.borrow().clone() else { return };
+        if u.status.terminal(&script, "install the update") {
+            u.updating.set(true);
+        }
+    });
+    let u = ui.clone();
+    ui.remove_unused.connect_clicked(move |_| {
+        let names = u.shown.borrow().as_ref().map(|s| s.unused.iter().map(|p| p.name.clone()).collect::<Vec<_>>());
+        run(&u, names.and_then(|n| packages::remove_script(&n)), "unused dependencies");
+    });
+    let u = ui.clone();
+    ui.clean.connect_clicked(move |_| run(&u, Some(packages::CLEAN_CACHE.into()), "old cached packages"));
+    let u = ui.clone();
+    ui.empty.connect_clicked(move |_| run(&u, Some(packages::EMPTY_CACHE.into()), "the package cache"));
+    // back from the terminal: was the update installed, what is left
+    let (u, scroll) = (ui.clone(), scroll.clone());
+    ui::on_return(win, move || {
+        if u.updating.get() {
+            let uu = u.clone();
+            ui::bg(update::source, move |s| show_source(&uu, s));
+        }
+        if scroll.is_mapped() {
+            load(&u);
+        }
+    });
 }
 
 /// Opens a terminal that removes `what`; None: the names were not valid package names.
@@ -206,6 +201,7 @@ fn run(ui: &Ui, script: Option<String>, what: &str) {
     }
 }
 
+/// The line under the version (hidden while empty).
 fn note(ui: &Ui, text: &str) {
     ui.update_note.set_text(text);
     ui.update_note.set_visible(!text.is_empty());
@@ -230,6 +226,8 @@ fn show_source(ui: &Ui, source: Source) {
     ui.source.replace(source);
 }
 
+/// Check for updates: asks GitHub for the newest version (off the GUI thread) and offers
+/// the way to install it that fits where this app came from.
 fn check_updates(ui: &Rc<Ui>) {
     // a button that is made insensitive loses the keyboard focus: give it back afterwards
     let focused = ui.check.has_focus();
@@ -270,11 +268,12 @@ fn check_updates(ui: &Rc<Ui>) {
     });
 }
 
-fn load(ui: &Rc<Ui>, names: &gtk::Label) {
+/// Reads where this app came from and the packages (off the GUI thread) and shows them.
+fn load(ui: &Rc<Ui>) {
     if ui.loading.replace(true) {
         return;
     }
-    let (ui, names) = (ui.clone(), names.clone());
+    let ui = ui.clone();
     {
         let ui = ui.clone();
         ui::bg(update::source, move |s| show_source(&ui, s));
@@ -285,7 +284,7 @@ fn load(ui: &Rc<Ui>, names: &gtk::Label) {
             // an unchanged list is left alone, it keeps its scroll position
             Ok(s) if ui.shown.borrow().as_ref() == Some(&s) => {}
             Ok(s) => {
-                show_summary(&ui, &names, &s);
+                show_summary(&ui, &s);
                 *ui.shown.borrow_mut() = Some(s);
                 show_list(&ui);
             }
@@ -294,7 +293,8 @@ fn load(ui: &Rc<Ui>, names: &gtk::Label) {
     });
 }
 
-fn show_summary(ui: &Ui, names: &gtk::Label, s: &State) {
+/// The unused dependencies and the cache, with their buttons on or off.
+fn show_summary(ui: &Ui, s: &State) {
     let bytes = s.unused.iter().map(|p| p.bytes).sum();
     ui.unused.set_text(&if s.unused.is_empty() {
         "none".to_string()
@@ -306,14 +306,15 @@ fn show_summary(ui: &Ui, names: &gtk::Label, s: &State) {
             size_text(bytes)
         )
     });
-    names.set_text(&s.unused.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
-    names.set_visible(!s.unused.is_empty());
+    ui.unused_names.set_text(&s.unused.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+    ui.unused_names.set_visible(!s.unused.is_empty());
     ui.remove_unused.set_sensitive(!s.unused.is_empty());
     ui.cache.set_text(&format!("{} packages, {}", s.cache_files, size_text(s.cache_bytes)));
     ui.clean.set_sensitive(s.cache_files > 0);
     ui.empty.set_sensitive(s.cache_files > 0);
 }
 
+/// Lists the packages that match the filter and the kind.
 fn show_list(ui: &Rc<Ui>) {
     ui::clear(&ui.list);
     let shown = ui.shown.borrow();
@@ -332,6 +333,7 @@ fn show_list(ui: &Rc<Ui>) {
     ui.count.set_text(&n.to_string());
 }
 
+/// A package: name, description, size, and Remove… or why it cannot be removed.
 fn package_row(ui: &Rc<Ui>, p: &Package) -> gtk::Box {
     let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
     let blocked = packages::blocked(p);

@@ -34,27 +34,39 @@ const SWITCH: &[(&str, &str)] = &[
 const CAPS: &[(&str, &str)] = &[("", "Caps Lock"), ("ctrl:nocaps", "Extra Ctrl"), ("caps:escape", "Escape")];
 const COMPOSE: &[(&str, &str)] = &[("", "None"), ("compose:ralt", "Right Alt"), ("compose:menu", "Menu key")];
 
+/// The widgets and the state that functions other than `build` use, shared through `Rc`.
 struct Ui {
+    /// All layouts and variants xkb knows, with their names (for the list and the picker).
     xkb: xkb::Xkb,
+    /// The chosen layouts as (layout, variant), the first one after login.
     layouts: RefCell<Vec<(String, String)>>,
     /// options we don't manage, kept as they were
     other_options: RefCell<Vec<String>>,
+    /// The chosen layouts with Move up, Move down and Remove (`fill_list`).
     list: gtk::ListBox,
+    /// Opens the layout picker (`add_dialog`); off when there are `MAX_LAYOUTS`.
     add: gtk::Button,
+    /// The key combination that switches layouts; off with a single layout.
     switch: gtk::DropDown,
     caps: gtk::DropDown,
     compose: gtk::DropDown,
     delay: gtk::SpinButton,
     rate: gtk::SpinButton,
     numlock: gtk::Switch,
+    /// Reads the saved settings again (`load`).
+    reload: gtk::Button,
+    /// Saves them and reloads labwc (`save`).
+    apply: gtk::Button,
     status: ui::Status,
 }
 
+/// A dropdown with the names of `items` (code, name).
 fn dropdown(items: &[(&str, &str)]) -> gtk::DropDown {
     let names: Vec<&str> = items.iter().map(|(_, n)| *n).collect();
     gtk::DropDown::from_strings(&names)
 }
 
+/// Builds the page: layouts, keys, typing with a test field, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Keyboard",
@@ -65,22 +77,22 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         layouts: RefCell::new(Vec::new()),
         other_options: RefCell::new(Vec::new()),
         list: gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build(),
-        add: gtk::Button::with_label("Add layout…"),
+        add: gtk::Button::builder().label("Add layout…").halign(gtk::Align::Start).build(),
         switch: dropdown(SWITCH),
         caps: dropdown(CAPS),
         compose: dropdown(COMPOSE),
         delay: gtk::SpinButton::with_range(150.0, 1000.0, 10.0),
         rate: gtk::SpinButton::with_range(1.0, 60.0, 1.0),
         numlock: gtk::Switch::new(),
+        reload: gtk::Button::with_mnemonic("_Reload"),
+        apply: ui::styled_button("_Apply", ui::ButtonKind::Suggested),
         status: ui::Status::new(),
     });
 
     let (g, inner) = ui::group("Layouts");
-    let hint = ui::dim("The first layout is used after login.");
     inner.append(&ui.list);
-    ui.add.set_halign(gtk::Align::Start);
     inner.append(&ui.add);
-    inner.append(&hint);
+    inner.append(&ui::dim("The first layout is used after login."));
     inner.append(&ui::row("Switch layouts with", &ui.switch));
     page.append(&g);
 
@@ -93,40 +105,35 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (g, inner) = ui::group("Typing");
     inner.append(&ui::row("Repeat delay (ms)", &ui.delay));
     inner.append(&ui::row("Repeat rate (characters per second)", &ui.rate));
-    let test = gtk::Entry::builder()
-        .placeholder_text("Type here to test the layout and repeat")
-        .hexpand(true)
-        .build();
-    inner.append(&test);
+    inner.append(
+        &gtk::Entry::builder().placeholder_text("Type here to test the layout and repeat").hexpand(true).build(),
+    );
     page.append(&g);
 
-    let buttons = ui::footer();
-    let apply = ui::styled_button("_Apply", ui::ButtonKind::Suggested);
-    let reload = gtk::Button::with_label("Reload");
-    buttons.append(&reload);
-    buttons.append(&apply);
-    buttons.append(ui.status.widget());
+    let footer = ui::footer();
+    footer.append(&ui.reload);
+    footer.append(&ui.apply);
+    footer.append(ui.status.widget());
 
     load(&ui);
-    {
-        let ui = ui.clone();
-        reload.connect_clicked(move |_| {
-            load(&ui);
-            ui.status.clear();
-        });
-    }
-    {
-        let ui = ui.clone();
-        apply.connect_clicked(move |_| save(&ui));
-    }
-    {
-        let ui = ui.clone();
-        let win = win.clone();
-        ui.add.clone().connect_clicked(move |_| add_dialog(&ui, &win));
-    }
-    ui::with_footer(&scroll, &buttons)
+    connect(&ui, win);
+    ui::with_footer(&scroll, &footer)
 }
 
+/// What the page does: Reload, Apply, Add layout….
+fn connect(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
+    let u = ui.clone();
+    ui.reload.connect_clicked(move |_| {
+        load(&u);
+        u.status.clear();
+    });
+    let u = ui.clone();
+    ui.apply.connect_clicked(move |_| save(&u));
+    let (u, w) = (ui.clone(), win.clone());
+    ui.add.connect_clicked(move |_| add_dialog(&u, &w));
+}
+
+/// Selects the item of `items` whose code is in `options` (the first item if none is).
 fn select(dd: &gtk::DropDown, items: &[(&str, &str)], options: &[String]) {
     let i = items
         .iter()
@@ -135,6 +142,7 @@ fn select(dd: &gtk::DropDown, items: &[(&str, &str)], options: &[String]) {
     dd.set_selected(i as u32);
 }
 
+/// Reads the layouts and options from labwc's environment file, the rest from rc.xml.
 fn load(ui: &Rc<Ui>) {
     let layout = labwc::env_value("keyboard", "XKB_DEFAULT_LAYOUT").unwrap_or_else(|| "us".into());
     let variant = labwc::env_value("keyboard", "XKB_DEFAULT_VARIANT").unwrap_or_default();
@@ -167,6 +175,7 @@ fn load(ui: &Rc<Ui>) {
     fill_list(ui);
 }
 
+/// Lists the chosen layouts again, each with Move up, Move down and Remove.
 fn fill_list(ui: &Rc<Ui>) {
     ui.list.remove_all();
     let layouts = ui.layouts.borrow().clone();
@@ -243,6 +252,8 @@ fn add_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
     ui::picker(win, "Add a keyboard layout", "Search layouts", rows, matches, pick);
 }
 
+/// Apply: writes the layouts and options to labwc's environment file, the rest to rc.xml,
+/// and reloads labwc.
 fn save(ui: &Rc<Ui>) {
     let layouts = ui.layouts.borrow().clone();
     let pick = |dd: &gtk::DropDown, items: &[(&str, &str)]| {
