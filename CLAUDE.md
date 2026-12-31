@@ -12,6 +12,7 @@ cargo test --release
 tools/build-repo.sh      # balíček + pacman repozitář v out/repo/ (jako běžný uživatel)
 tools/install-user.sh    # instalace do ~/.local (--uninstall ji odebere)
 tools/measure-ram.sh     # paměť po startu stránek v headless labwc (limit MAX_RSS, výchozí 65 MB)
+tools/test-headless.sh   # každá stránka v headless labwc: PASS/FAIL/SKIP + screenshot v out/test-headless/
 
 cargo watch -x 'run -- --page about'                   # po uložení přeloží a znovu otevře stránku
 GTK_DEBUG=interactive cargo run -- --page about        # s GTK Inspectorem (widgety, CSS)
