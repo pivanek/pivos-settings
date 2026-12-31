@@ -303,6 +303,9 @@ fn dry_run_ok(confs: &[OutputConf]) -> bool {
     wlr_randr(confs, true).is_ok_and(|o| o.status.success())
 }
 
+/// Turns one risky setting of an output off.
+type Change = Box<dyn Fn(&mut OutputConf)>;
+
 /// Tests each output alone, then without each risky setting, to name the cause.
 fn explain_refusal(confs: &[OutputConf]) -> Option<String> {
     let mut reasons = Vec::new();
@@ -310,7 +313,7 @@ fn explain_refusal(confs: &[OutputConf]) -> Option<String> {
         if dry_run_ok(std::slice::from_ref(c)) {
             continue;
         }
-        let variants: [(&str, Box<dyn Fn(&mut OutputConf)>); 3] = [
+        let variants: [(&str, Change); 3] = [
             ("adaptive sync (VRR) is not supported", Box::new(|c| c.adaptive_sync = false)),
             ("this scale is not accepted", Box::new(|c| c.scale = 1.0)),
             ("this rotation is not accepted", Box::new(|c| c.transform = "normal".into())),

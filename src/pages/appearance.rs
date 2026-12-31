@@ -426,7 +426,7 @@ fn editor(ui: &Rc<Ui>, palette: Palette, replaces: Option<String>) {
                 return;
             }
             let builtin_name = theme::builtin().iter().any(|b| b.name.eq_ignore_ascii_case(&p.name));
-            let clash = replaces.as_deref().map_or(true, |old| !old.eq_ignore_ascii_case(&p.name))
+            let clash = replaces.as_deref().is_none_or(|old| !old.eq_ignore_ascii_case(&p.name))
                 && ui.palettes.borrow().iter().any(|(q, _)| q.name.eq_ignore_ascii_case(&p.name));
             if builtin_name || clash {
                 dialog.error(&format!("A palette called \"{}\" already exists.", p.name));

@@ -29,8 +29,7 @@ pub fn env_value(name: &str, key: &str) -> Option<String> {
                 .lines()
                 .filter(|l| !l.trim_start().starts_with('#'))
                 .filter_map(|l| l.split_once('='))
-                .filter(|(k, _)| k.trim() == key)
-                .last()
+                .rfind(|(k, _)| k.trim() == key)
                 .map(|(_, v)| v.trim().to_string());
             if found.is_some() {
                 return found;

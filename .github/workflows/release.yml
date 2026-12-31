@@ -27,6 +27,11 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
 
+      - name: Clippy
+        # a release with new warnings fails; the rust package ships cargo-clippy.
+        # Runs as root before the build step, which hands the workspace to builder
+        run: cargo clippy --release --locked --all-targets -- -D warnings
+
       - name: Build the package
         # makepkg refuses to run as root; runtime-only dependencies are not needed to build
         run: |

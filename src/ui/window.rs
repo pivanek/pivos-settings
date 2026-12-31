@@ -40,7 +40,7 @@ pub fn run(start_page: Option<String>) -> ExitCode {
     });
     // GTK must not parse our arguments (they were handled in main)
     let code = app.run_with_args(&["pivos-settings"]);
-    ExitCode::from(code.get() as u8)
+    ExitCode::from(code.get())
 }
 
 fn build_window(app: &gtk::Application, start_page: Option<&str>) {

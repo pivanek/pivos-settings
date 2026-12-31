@@ -261,9 +261,7 @@ impl Tokens {
                     "accent" => accent,
                     hex => Rgb::parse(hex).unwrap_or(ground),
                 };
-                if bg == ground {
-                    text
-                } else if text.contrast(bg) >= 4.5 {
+                if bg == ground || text.contrast(bg) >= 4.5 {
                     text
                 } else if WHITE.contrast(bg) >= BLACK.contrast(bg) {
                     WHITE
@@ -341,7 +339,7 @@ pub fn custom() -> Vec<Palette> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
         .filter_map(|e| serde_json::from_str(&std::fs::read_to_string(e.path()).ok()?).ok())
         .collect();
-    v.sort_by(|a: &Palette, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    v.sort_by_key(|p: &Palette| p.name.to_lowercase());
     v
 }
 
