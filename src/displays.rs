@@ -392,9 +392,9 @@ pub fn apply_saved(xwayland_wait: Duration) -> Result<String, String> {
     if !missing.is_empty() {
         msg += &format!("; not connected: {}", missing.join(", "));
     }
-    if let Some(p) = matched.iter().find(|c| c.primary && c.enabled) {
-        match xprimary::set_with_retry(&p.name, xwayland_wait) {
-            Ok(()) => msg += &format!("; X11 primary: {}", p.name),
+    if let Some(p) = xprimary::choose(matched.iter().map(|c| (c.name.as_str(), c.primary, c.enabled))) {
+        match xprimary::set_with_retry(p, xwayland_wait) {
+            Ok(()) => msg += &format!("; X11 primary: {p}"),
             Err(e) => msg += &format!("; X11 primary not set: {e}"),
         }
     }

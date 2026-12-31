@@ -48,7 +48,7 @@ fn read(conn: &RustConnection, root: u32) -> Result<(Option<String>, Vec<XOutput
         } else {
             None
         };
-        if o == prim {
+        if is_primary(o, prim) {
             primary = Some(name.clone());
         }
         outs.push(XOutput {
@@ -64,10 +64,26 @@ fn read(conn: &RustConnection, root: u32) -> Result<(Option<String>, Vec<XOutput
 pub fn set(name: &str) -> Result<(), String> {
     let (conn, root) = connect()?;
     let (outputs, _) = outputs(&conn, root).map_err(err)?;
-    let Some((o, _)) = outputs.iter().find(|(_, info)| info.name == name.as_bytes()) else {
+    let Some(o) = output_named(outputs.iter().map(|(o, info)| (*o, info.name.as_slice())), name) else {
         return Err(format!("Xwayland has no output {name}"));
     };
-    make_primary(&conn, root, *o).map_err(err)
+    make_primary(&conn, root, o).map_err(err)
+}
+
+/// The output to make primary from the saved layout's outputs (name, marked primary,
+/// turned on): the first marked one that is on. None: leave the X11 primary alone.
+pub fn choose<'a>(outputs: impl IntoIterator<Item = (&'a str, bool, bool)>) -> Option<&'a str> {
+    outputs.into_iter().find(|&(_, primary, enabled)| primary && enabled).map(|(name, _, _)| name)
+}
+
+/// The X11 id of the output called `name` (RandR output names are bytes).
+fn output_named<'a>(outputs: impl IntoIterator<Item = (u32, &'a [u8])>, name: &str) -> Option<u32> {
+    outputs.into_iter().find(|&(_, n)| n == name.as_bytes()).map(|(o, _)| o)
+}
+
+/// RandR reports "no primary" as output 0.
+fn is_primary(output: u32, primary: u32) -> bool {
+    primary != 0 && output == primary
 }
 
 fn make_primary(conn: &RustConnection, root: u32, output: u32) -> Result<(), ReplyError> {
@@ -95,5 +111,36 @@ pub fn set_with_retry(name: &str, timeout: Duration) -> Result<(), String> {
             Err(e) if start.elapsed() >= timeout => return Err(e),
             Err(_) => std::thread::sleep(Duration::from_millis(300)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choose_the_saved_primary() {
+        // two monitors, the second one is the primary
+        assert_eq!(choose([("DP-2", false, true), ("HDMI-A-1", true, true)]), Some("HDMI-A-1"));
+        // the primary one is turned off: leave the X11 primary alone
+        assert_eq!(choose([("DP-2", false, true), ("HDMI-A-1", true, false)]), None);
+        assert_eq!(choose([("DP-2", false, true)]), None);
+        assert_eq!(choose([]), None);
+    }
+
+    #[test]
+    fn find_the_output_by_name() {
+        let outs: [(u32, &[u8]); 2] = [(0x41, b"DP-2"), (0x42, b"HDMI-A-1")];
+        assert_eq!(output_named(outs, "HDMI-A-1"), Some(0x42));
+        assert_eq!(output_named(outs, "DP-2"), Some(0x41));
+        assert_eq!(output_named(outs, "DP-20"), None);
+        assert_eq!(output_named(outs, ""), None);
+    }
+
+    #[test]
+    fn no_primary_is_output_zero() {
+        assert!(is_primary(0x42, 0x42));
+        assert!(!is_primary(0x41, 0x42));
+        assert!(!is_primary(0, 0));
     }
 }
