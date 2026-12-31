@@ -137,6 +137,19 @@ it). The button next to it then installs it in a terminal:
   and the labwc theme in `~/.local/share/themes/PivOS/`
 - Network connections belong to NetworkManager
 
+### The palette for other PivOS apps
+
+Every theme change (and the first login) also writes `~/.config/pivos/theme/gtk.css`: a comment
+and one `@define-color` line per token. Other PivOS apps (pivos-shot, ...) load it as a GTK CSS
+provider, use the names in their style, and reload it when it changes. The names:
+
+`pv_ground` `pv_panel` `pv_elevated` `pv_seam` `pv_seam_hi` `pv_muted` `pv_text` `pv_keyword`
+`pv_primary` `pv_primary_edge` `pv_primary_hover` `pv_on_primary` `pv_knob` `pv_hover`
+`pv_pressed` `pv_edge_hover` `pv_string` `pv_number` `pv_warning` `pv_danger`
+
+The names are stable: new ones may be added, but renaming or removing one breaks those apps and
+needs a change in each of them first. The colours change with the palette.
+
 Steps that need root (installing a language, removing packages) open a terminal with sudo;
 pacman lists what it will do and asks first.
 
