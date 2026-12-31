@@ -11,12 +11,8 @@ Polished so far (December 2026): Tab leaves the sidebar instead of switching pag
 focus stays put after "Check for updates", tools/measure-ram.sh. Known: GTK warns
 "Trying to measure …" for sidebar rows while searching (harmless, cause not found).
 
-To fix in **pivos-displayd**:
+Left for **pivos-displayd**:
 
-- It ends with "Broken pipe" and exit code 1 at every logout: the compositor going away is
-  the normal end, it should exit quietly with 0.
-- Applying the layout after a monitor comes back is not tested yet on a real monitor
-  (a headless labwc cannot plug one in).
 - Release pivos-settings 0.1.3 (with pivos-displayd) before PivOS lists `pivos-displayd`
   in `packages/pivos.txt`, otherwise installing from the published [pivos] fails.
 

@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use wayland_client::backend::{ObjectId, WaylandError};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::wl_registry;
-use wayland_client::{event_created_child, Connection, Dispatch, Proxy, QueueHandle};
+use wayland_client::{event_created_child, Connection, Dispatch, DispatchError, EventQueue, Proxy, QueueHandle};
 use wayland_protocols_wlr::output_management::v1::client::{
     zwlr_output_head_v1::{self, ZwlrOutputHeadV1},
     zwlr_output_manager_v1::{self, ZwlrOutputManagerV1},
@@ -163,6 +163,36 @@ fn single_instance() -> Result<Option<std::fs::File>, String> {
     Ok(Some(file))
 }
 
+/// How the event loop ends badly.
+enum Exit {
+    /// the compositor closed the connection: the normal end of the session
+    Disconnected,
+    Error(String),
+}
+
+/// The Wayland socket closed under us (labwc exited at logout). The backend reports an
+/// end of file as `BrokenPipe`; a peer that went away while we wrote gives the others.
+fn is_disconnect(e: &WaylandError) -> bool {
+    use std::io::ErrorKind::{BrokenPipe, ConnectionAborted, ConnectionReset, UnexpectedEof};
+    matches!(e, WaylandError::Io(io) if matches!(io.kind(), BrokenPipe | ConnectionReset | ConnectionAborted | UnexpectedEof))
+}
+
+/// A Wayland error as an `Exit`: a closed connection is not an error.
+fn wl_exit(context: &str, e: WaylandError) -> Exit {
+    if is_disconnect(&e) {
+        Exit::Disconnected
+    } else {
+        Exit::Error(format!("{context}: {e}"))
+    }
+}
+
+fn dispatch_exit(e: DispatchError) -> Exit {
+    match e {
+        DispatchError::Backend(e) => wl_exit("Wayland connection", e),
+        e => Exit::Error(format!("Wayland: {e}")),
+    }
+}
+
 fn run() -> Result<(), String> {
     let Some(_lock) = single_instance()? else {
         log("already running in this session");
@@ -176,10 +206,18 @@ fn run() -> Result<(), String> {
         .bind(&qh, 1..=4, ())
         .map_err(|e| format!("the compositor has no wlr-output-management: {e}"))?;
 
+    match watch(&mut queue) {
+        Ok(()) | Err(Exit::Disconnected) => Ok(()),
+        Err(Exit::Error(e)) => Err(e),
+    }
+}
+
+/// The event loop: applies the saved layout after the connected monitors change. Ends
+/// when the compositor finishes the output manager or closes the connection.
+fn watch(queue: &mut EventQueue<State>) -> Result<(), Exit> {
     let mut state = State::default();
-    let wl_err = |e: WaylandError| format!("Wayland connection: {e}");
     loop {
-        queue.dispatch_pending(&mut state).map_err(|e| format!("Wayland: {e}"))?;
+        queue.dispatch_pending(&mut state).map_err(dispatch_exit)?;
         if state.finished {
             return Ok(());
         }
@@ -195,7 +233,7 @@ fn run() -> Result<(), String> {
             }
             continue;
         }
-        queue.flush().map_err(wl_err)?;
+        queue.flush().map_err(|e| wl_exit("Wayland connection", e))?;
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
@@ -211,13 +249,13 @@ fn run() -> Result<(), String> {
         if n < 0 {
             let e = std::io::Error::last_os_error();
             if e.kind() != std::io::ErrorKind::Interrupted {
-                return Err(format!("poll: {e}"));
+                return Err(Exit::Error(format!("poll: {e}")));
             }
         } else if n > 0 {
             match guard.read() {
                 Ok(_) => {}
                 Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(e) => return Err(wl_err(e)),
+                Err(e) => return Err(wl_exit("Wayland connection", e)),
             }
         }
     }
@@ -230,5 +268,27 @@ fn main() -> ExitCode {
             log(&e);
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn a_closed_connection_is_the_end_of_the_session() {
+        for kind in [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset, ErrorKind::UnexpectedEof] {
+            assert!(is_disconnect(&WaylandError::Io(Error::from(kind))), "{kind:?}");
+            assert!(matches!(dispatch_exit(DispatchError::Backend(WaylandError::Io(Error::from(kind)))), Exit::Disconnected));
+        }
+    }
+
+    #[test]
+    fn other_errors_are_errors() {
+        for kind in [ErrorKind::PermissionDenied, ErrorKind::InvalidData, ErrorKind::WouldBlock] {
+            assert!(!is_disconnect(&WaylandError::Io(Error::from(kind))), "{kind:?}");
+        }
+        assert!(matches!(wl_exit("x", WaylandError::Io(Error::from(ErrorKind::InvalidData))), Exit::Error(_)));
     }
 }

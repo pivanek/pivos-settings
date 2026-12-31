@@ -21,6 +21,9 @@ x11rb = { version = "0.14", features = ["randr"] }
 # pure Rust Wayland client, no libwayland
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+# the backend's errors go to the `log` crate (no logger installed = silent) instead of
+# stderr: pivos-displayd reports real errors itself, the end of the session is not one
+wayland-backend = { version = "0.3", features = ["log"] }
 
 [profile.release]
 lto = true
