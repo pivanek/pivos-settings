@@ -134,6 +134,17 @@ fn refresh(ui: &Rc<Ui>) {
     });
 }
 
+/// Deletes the saved connection `uuid` (a VPN, a WiFi network and its password).
+fn forget_button(ui: &Rc<Ui>, title: &str, doing: &'static str, uuid: &str) -> gtk::Button {
+    let b = ui::styled_button(title, ui::ButtonKind::Destructive);
+    let (u, uuid) = (ui.clone(), uuid.to_string());
+    b.connect_clicked(move |_| {
+        let uuid = uuid.clone();
+        action(&u, doing, move || net::forget(&uuid));
+    });
+    b
+}
+
 /// Runs a NetworkManager action off the GUI thread ("Turning WiFi on…"), then refreshes.
 fn action(ui: &Rc<Ui>, doing: &str, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
     let done = format!("{}: done", doing.trim_end_matches('…'));
@@ -228,14 +239,7 @@ fn show(ui: &Rc<Ui>, n: Net) {
         });
         let kind = if c.kind == "wireguard" { "WireGuard" } else { "VPN" };
         let row = ui::row(&format!("{} ({kind})", c.name), &sw);
-        let forget = ui::styled_button("Remove", ui::ButtonKind::Destructive);
-        let u = ui.clone();
-        let uuid = c.uuid.clone();
-        forget.connect_clicked(move |_| {
-            let uuid = uuid.clone();
-            action(&u, "Removing…", move || net::forget(&uuid));
-        });
-        row.append(&forget);
+        row.append(&forget_button(ui, "Remove", "Removing…", &c.uuid));
         ui.vpns.append(&row);
     }
     if !any {
@@ -280,14 +284,7 @@ fn network_row(ui: &Rc<Ui>, n: &Net, w: &net::Wifi) -> gtk::Box {
 
     let saved = n.saved(&w.ssid).cloned();
     if let Some(c) = &saved {
-        let forget = ui::styled_button("Forget", ui::ButtonKind::Destructive);
-        let u = ui.clone();
-        let uuid = c.uuid.clone();
-        forget.connect_clicked(move |_| {
-            let uuid = uuid.clone();
-            action(&u, "Forgetting the network…", move || net::forget(&uuid));
-        });
-        row.append(&forget);
+        row.append(&forget_button(ui, "Forget", "Forgetting the network…", &c.uuid));
     }
     let btn = gtk::Button::with_label(if w.in_use { "Disconnect" } else { "Connect" });
     let u = ui.clone();

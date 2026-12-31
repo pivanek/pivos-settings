@@ -1,9 +1,8 @@
 //! About page: the parameters of this computer (device, system, CPU, memory,
 //! graphics, storage, network). Collected off the GUI thread when first shown.
 
-use gtk::glib;
 use gtk::prelude::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::Page;
@@ -29,13 +28,9 @@ pub const PAGE: Page = Page {
 
 /// Loads the text(specs of PC) into GUI by groups
 fn load(refresh: &gtk::Button, groups: &gtk::Box, text: &Rc<RefCell<String>>) {
-    refresh.set_sensitive(false);
     let groups = groups.clone();
     let text = text.clone();
-    let refresh = refresh.clone();
-    let task = gtk::gio::spawn_blocking(sysinfo::collect);
-    glib::spawn_future_local(async move {
-        let info = task.await.unwrap_or_default();
+    ui::bg_button(refresh, sysinfo::collect, move |info| {
         *text.borrow_mut() = sysinfo::as_text(&info);
         ui::clear(&groups);
         for (title, rows) in &info {
@@ -43,7 +38,6 @@ fn load(refresh: &gtk::Button, groups: &gtk::Box, text: &Rc<RefCell<String>>) {
             inner.append(&ui::table(rows));
             groups.append(&outer);
         }
-        refresh.set_sensitive(true);
     });
 }
 
@@ -79,13 +73,8 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         move |b| copy(b, &text.borrow()))
     });
     page.append(&groups);
-
-    let loaded = Cell::new(false);
-    page.connect_map(move |_| {
-        if !loaded.replace(true) {
-            load(&refresh, &groups, &text);
-        }
-    });
+    // the page is built when it is first shown: collect now
+    load(&refresh, &groups, &text);
 
     scroll.upcast()
 }

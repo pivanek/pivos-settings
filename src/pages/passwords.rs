@@ -376,9 +376,7 @@ fn reveal(ui: &Rc<Ui>, label: &gtk::Label, btn: &gtk::Button, text: String) {
         glib::timeout_add_seconds_local_once(REVEAL_SECS, move || {
             // the timer is over: forget its id so hide_revealed does not remove it again
             if let Some((l, b, _)) = ui.revealed.borrow_mut().take() {
-                l.set_text("");
-                l.set_visible(false);
-                b.set_label("Show");
+                conceal(&l, &b);
             }
         })
     };
@@ -389,10 +387,15 @@ fn reveal(ui: &Rc<Ui>, label: &gtk::Label, btn: &gtk::Button, text: String) {
 fn hide_revealed(ui: &Ui) {
     if let Some((l, b, id)) = ui.revealed.borrow_mut().take() {
         id.remove();
-        l.set_text("");
-        l.set_visible(false);
-        b.set_label("Show");
+        conceal(&l, &b);
     }
+}
+
+/// The password text gone from `label`, the button says Show again.
+fn conceal(label: &gtk::Label, btn: &gtk::Button) {
+    label.set_text("");
+    label.set_visible(false);
+    btn.set_label("Show");
 }
 
 /// Copies a password; after `REVEAL_SECS` the clipboard is cleared if it still holds it.

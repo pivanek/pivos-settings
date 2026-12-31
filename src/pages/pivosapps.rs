@@ -34,8 +34,6 @@ const FRESH_SECS: u64 = 10 * 60;
 struct Ui {
     /// The list shown, None before the first one.
     shown: RefCell<Option<State>>,
-    /// The list is being downloaded: another Check waits for it.
-    fetching: Cell<bool>,
     /// How many apps, how many installed, how old the list is.
     summary: gtk::Label,
     /// The "Repository not set up" notice and its button.
@@ -86,7 +84,6 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     );
     let ui = Rc::new(Ui {
         shown: RefCell::new(None),
-        fetching: Cell::new(false),
         summary: ui::dim(""),
         setup,
         setup_button,
@@ -190,20 +187,13 @@ fn run(ui: &Ui, script: Option<String>, what: &str) {
 
 /// Check for updates: downloads the list of apps (off the GUI thread) and shows it.
 fn fetch(ui: &Rc<Ui>) {
-    if ui.fetching.replace(true) {
+    // Check is off while the list is being downloaded
+    if !ui.check.is_sensitive() {
         return;
     }
-    // a button that is made insensitive loses the keyboard focus: give it back afterwards
-    let focused = ui.check.has_focus();
-    ui.check.set_sensitive(false);
     ui.status.info("Checking…");
-    let ui = ui.clone();
-    ui::bg(repo::fetch, move |r| {
-        ui.fetching.set(false);
-        ui.check.set_sensitive(true);
-        if focused {
-            ui.check.grab_focus();
-        }
+    let (ui, check) = (ui.clone(), ui.check.clone());
+    ui::bg_button(&check, repo::fetch, move |r| {
         match r {
             Ok(s) => {
                 let n = s.updates().len();

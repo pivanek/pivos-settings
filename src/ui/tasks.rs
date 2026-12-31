@@ -1,5 +1,5 @@
-//! Work that must not block the window: a function off the GUI thread (`bg`), a monitor
-//! command while a page is shown (`watch`), a terminal for steps that need sudo
+//! Work that must not block the window: a function off the GUI thread (`bg`, `bg_button`),
+//! a monitor command while a page is shown (`watch`), a terminal for steps that need sudo
 //! (`open_terminal`, pages use `Status::terminal`) and noticing the user is back from it
 //! (`on_return`).
 
@@ -11,11 +11,44 @@ pub fn bg<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
     done: impl FnOnce(T) + 'static,
 ) {
-    let task = gtk::gio::spawn_blocking(work);
-    glib::spawn_future_local(async move {
-        if let Ok(v) = task.await {
+    spawn(work, |v| {
+        if let Some(v) = v {
             done(v);
         }
+    });
+}
+
+/// `bg` started by `button`: the button is off until `work` is done, so it cannot start it
+/// twice. A button that is turned off loses the keyboard focus: it gets it back before `done`.
+pub fn bg_button<T: Send + 'static>(
+    button: &impl IsA<gtk::Widget>,
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl FnOnce(T) + 'static,
+) {
+    let button = button.as_ref().clone();
+    let focused = button.is_focus();
+    button.set_sensitive(false);
+    spawn(work, move |v| {
+        button.set_sensitive(true);
+        if focused {
+            button.grab_focus();
+        }
+        if let Some(v) = v {
+            done(v);
+        }
+    });
+}
+
+/// `work` off the GUI thread, then `after` on it: None when `work` panicked (a bug; the
+/// details went to stderr, the activity column says at least that it failed).
+fn spawn<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, after: impl FnOnce(Option<T>) + 'static) {
+    let task = gtk::gio::spawn_blocking(work);
+    glib::spawn_future_local(async move {
+        let v = task.await.ok();
+        if v.is_none() {
+            super::log(super::Event::Error, "Internal error: a background task failed");
+        }
+        after(v);
     });
 }
 

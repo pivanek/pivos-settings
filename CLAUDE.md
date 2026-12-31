@@ -27,12 +27,13 @@ jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček 
 - `src/ui/`: GUI kolem stránek a jejich společné prvky; stránky volají všechno jako `ui::jméno`
   (`mod.rs` vypisuje, co je ve kterém souboru): `window.rs` aplikace, okno a CSS, `sidebar.rs`
   lišta s vyhledáváním, `activity.rs` sloupec aktivity (`log`), `widgets.rs` stavebnice stránky
-  (`page`, `group`, `row`, `dim`, `note`, `item_texts`, `dot`, `button`, `styled_button`,
+  (`page`, `page_content` = bez posuvníku, `group`, `row`, `dim`, `note`, `item_texts`, `dot`, `button`, `styled_button`,
   `icon_button`, `footer`, ...), `status.rs` stavový řádek
   `Status` (`info`, `error`, `done`, `result`, `run` = akce mimo GUI vlákno, `terminal`),
   `dialogs.rs` dialogy (`Dialog` = formulář s chybovým řádkem a tlačítky, `picker` a
-  `search_dialog` = seznam s hledáním, `open_file`/`save_file`), `tasks.rs` (`bg`, `watch`,
-  `on_return` = okno je zase aktivní, `open_terminal`)
+  `search_dialog` = seznam s hledáním, `open_file`/`save_file`), `tasks.rs` (`bg`, `bg_button` = tlačítko je
+  vypnuté, dokud práce běží, a vrátí se mu fokus, `watch`, `on_return` = okno je zase aktivní,
+  `open_terminal`)
 - `src/pages/`: stránky; `mod.rs` je jejich registr
 - `src/*.rs`: backendy bez GUI (displays, theme, net, audio, locale, labwc, defapps, packages,
   pointer = myš v rc.xml, clock = timedatectl, autostart = XDG autostart, repo = aplikace z [pivos], secrets = hesla přes oo7 a D-Bus, ...)
@@ -40,7 +41,8 @@ jen vytáhne okno té, která už běží. `Cargo.lock` se commituje, balíček 
   běží s `LC_ALL=C.UTF-8`, tedy anglicky), a `quote` pro sh. Nepoužívat pro terminál ani
   aplikace, které vidí uživatel.
 - `src/files.rs`: cesty (`home`, `config_home` = `$XDG_CONFIG_HOME` nebo `~/.config`,
-  `cache_home`), `write_atomic` (tmp + rename) a `size_text`. Každý zápis do konfigurace jde
+  `cache_home`), `current_desktops`, `desktop_files`, `write_atomic` (tmp + rename), `ini_set`
+  (klíč v sekci .desktop/.ini souboru) a `size_text`. Každý zápis do konfigurace jde
   přes `write_atomic` a `config_home()`, takže test s vlastním `XDG_CONFIG_HOME` nesáhne na
   skutečný `~/.config`.
 - `src/bin/pivos-displayd.rs`: samostatný balíček `pivos-displayd` (split PKGBUILD) – služba,

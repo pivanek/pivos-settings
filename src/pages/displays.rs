@@ -98,19 +98,12 @@ struct Ui {
 
 /// Builds the page: the preview, the form of the selected display, the footer.
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let page = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(12)
-        .margin_top(20)
-        .margin_bottom(24)
-        .margin_start(24)
-        .margin_end(24)
-        .build();
-    page.append(&ui::page_header(
+    let (scroll, page, _) = ui::page(
         "Displays",
         "Drag the displays to arrange them, click one to change its settings. Apply asks for \
          confirmation and goes back after 15 seconds; kept settings are used at every login.",
-    ));
+    );
+    page.set_spacing(12);
 
     let area = gtk::DrawingArea::builder().content_height(220).hexpand(true).build();
     let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -194,11 +187,6 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     connect(&ui);
     load(&ui);
 
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&page)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .build();
     ui::with_footer(&scroll, &footer)
 }
 
@@ -230,10 +218,9 @@ fn load(ui: &Rc<Ui>) {
         st.outputs = outputs;
         st.confs = confs;
     }
-    let names: Vec<String> = ui.state.borrow().outputs.iter().map(Output::label).collect();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let names: gtk::StringList = ui.state.borrow().outputs.iter().map(Output::label).collect();
     ui.updating.set(true);
-    ui.output.set_model(Some(&gtk::StringList::new(&names)));
+    ui.output.set_model(Some(&names));
     ui.updating.set(false);
     fill_form(ui);
 }
@@ -243,10 +230,13 @@ fn fill_form(ui: &Rc<Ui>) {
     ui.updating.set(true);
     let st = ui.state.borrow();
     let has = !st.outputs.is_empty();
+    for w in [ui.output.upcast_ref::<gtk::Widget>(), ui.enabled.upcast_ref(), ui.apply.upcast_ref()] {
+        w.set_sensitive(has);
+    }
+    // the rest only matters while the selected display is on
+    let on = has && st.confs[st.selected].enabled;
     for w in [
-        ui.output.upcast_ref::<gtk::Widget>(),
-        ui.enabled.upcast_ref(),
-        ui.resolution.upcast_ref(),
+        ui.resolution.upcast_ref::<gtk::Widget>(),
         ui.refresh.upcast_ref(),
         ui.rotation.upcast_ref(),
         ui.scale.upcast_ref(),
@@ -254,9 +244,8 @@ fn fill_form(ui: &Rc<Ui>) {
         ui.pos_y.upcast_ref(),
         ui.vrr.upcast_ref(),
         ui.primary.upcast_ref(),
-        ui.apply.upcast_ref(),
     ] {
-        w.set_sensitive(has);
+        w.set_sensitive(on);
     }
     if has {
         let i = st.selected;
@@ -273,7 +262,7 @@ fn fill_form(ui: &Rc<Ui>) {
             }
         }
         let pref = o.preferred_mode().map(|m| (m.width, m.height));
-        let labels: Vec<String> = res
+        let labels: gtk::StringList = res
             .iter()
             .map(|&(w, h)| {
                 if Some((w, h)) == pref {
@@ -283,8 +272,7 @@ fn fill_form(ui: &Rc<Ui>) {
                 }
             })
             .collect();
-        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-        ui.resolution.set_model(Some(&gtk::StringList::new(&labels)));
+        ui.resolution.set_model(Some(&labels));
         if let Some(p) = res.iter().position(|&r| r == (c.width, c.height)) {
             ui.resolution.set_selected(p as u32);
         }
@@ -301,18 +289,6 @@ fn fill_form(ui: &Rc<Ui>) {
         ui.pos_y.set_value(c.y as f64);
         ui.vrr.set_active(c.adaptive_sync);
         ui.primary.set_active(c.primary);
-        for w in [
-            ui.resolution.upcast_ref::<gtk::Widget>(),
-            ui.refresh.upcast_ref(),
-            ui.rotation.upcast_ref(),
-            ui.scale.upcast_ref(),
-            ui.pos_x.upcast_ref(),
-            ui.pos_y.upcast_ref(),
-            ui.vrr.upcast_ref(),
-            ui.primary.upcast_ref(),
-        ] {
-            w.set_sensitive(c.enabled);
-        }
     }
     ui.updating.set(false);
     changed(ui);
@@ -330,10 +306,9 @@ fn fill_rates(ui: &Rc<Ui>) {
         .map(|m| m.refresh)
         .collect();
     rates.sort_by(|a, b| b.total_cmp(a));
-    let labels: Vec<String> = rates.iter().map(|r| format!("{r:.2} Hz")).collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let labels: gtk::StringList = rates.iter().map(|r| format!("{r:.2} Hz")).collect();
     let was = ui.updating.replace(true);
-    ui.refresh.set_model(Some(&gtk::StringList::new(&labels)));
+    ui.refresh.set_model(Some(&labels));
     if let Some(p) = rates.iter().position(|r| (r - c.refresh).abs() < 0.01) {
         ui.refresh.set_selected(p as u32);
     }

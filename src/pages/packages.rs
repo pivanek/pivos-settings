@@ -229,13 +229,9 @@ fn show_source(ui: &Ui, source: Source) {
 /// Check for updates: asks GitHub for the newest version (off the GUI thread) and offers
 /// the way to install it that fits where this app came from.
 fn check_updates(ui: &Rc<Ui>) {
-    // a button that is made insensitive loses the keyboard focus: give it back afterwards
-    let focused = ui.check.has_focus();
-    ui.check.set_sensitive(false);
     note(ui, "Checking…");
-    let ui = ui.clone();
-    ui::bg(update::latest, move |r| {
-        ui.check.set_sensitive(true);
+    let (ui, check) = (ui.clone(), ui.check.clone());
+    ui::bg_button(&check, update::latest, move |r| {
         ui.update.set_visible(false);
         let text = match r {
             Err(e) => e,
@@ -262,8 +258,9 @@ fn check_updates(ui: &Rc<Ui>) {
         };
         note(&ui, &text);
         ui::log(ui::Event::Info, &text);
-        if focused {
-            if ui.update.is_visible() { ui.update.grab_focus() } else { ui.check.grab_focus() };
+        // Check got the keyboard focus back: the next step is the update, when there is one
+        if ui.check.is_focus() && ui.update.is_visible() {
+            ui.update.grab_focus();
         }
     });
 }

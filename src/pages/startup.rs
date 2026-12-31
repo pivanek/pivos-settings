@@ -1,7 +1,7 @@
 //! Startup Apps page: what starts after login (freedesktop autostart, see autostart.rs).
 //! A switch applies at once; nothing here changes the running session.
 
-use gtk::gio;
+use gtk::{gio, glib};
 use gtk::prelude::*;
 use std::rc::Rc;
 
@@ -164,6 +164,7 @@ fn remove_button(ui: &Rc<Ui>, e: &Entry) -> gtk::Button {
 }
 
 /// Turns the entry on or off at once (a package's entry is turned off by a copy in your folder).
+/// When that fails, the list is read again, so the switch shows what is really set.
 fn enabled_switch(ui: &Rc<Ui>, e: Entry) -> gtk::Switch {
     let switch = gtk::Switch::builder().active(e.enabled).valign(gtk::Align::Center).build();
     let ui = ui.clone();
@@ -172,7 +173,20 @@ fn enabled_switch(ui: &Rc<Ui>, e: Entry) -> gtk::Switch {
             let what = if s.is_active() { "starts" } else { "does not start" };
             ui.status.info(&format!("{} {what} after login", e.name));
         }
-        Err(err) => ui.status.error(&err),
+        Err(err) => {
+            ui.status.error(&err);
+            // nothing changed on the disk, and the entry may be gone (the app was removed).
+            // Later, not from inside the signal of this switch, which the new list replaces.
+            let focused = s.is_focus();
+            let ui = ui.clone();
+            glib::idle_add_local_once(move || {
+                fill(&ui);
+                // the switch is gone with its row: keep the keyboard focus on the page
+                if focused {
+                    ui.add.grab_focus();
+                }
+            });
+        }
     });
     switch
 }

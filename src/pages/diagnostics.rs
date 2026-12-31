@@ -3,7 +3,7 @@
 
 use gtk::glib;
 use gtk::prelude::*;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Stdio};
 use std::rc::Rc;
@@ -63,26 +63,18 @@ struct Ui {
     live_frame: gtk::Frame,
     live_view: gtk::TextView,
     live_log: LiveLog,
-    /// The report is collected the first time the page is shown, not when the app starts.
-    loaded: Cell<bool>,
 }
 
-/// Builds the page: the tools, the report, the live log (hidden until it is turned on).
-/// No scrolled page: the report and the log scroll themselves.
+/// Builds the page: the tools, the report, the live log (hidden until it is turned on), and
+/// starts collecting the report (a page is built when it is first shown). No scrolled page:
+/// the report and the log scroll themselves.
 fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
-    let page = gtk::Box::builder()
-        .orientation(gtk::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(20)
-        .margin_bottom(24)
-        .margin_start(24)
-        .margin_end(24)
-        .build();
-    page.append(&ui::page_header(
+    let (page, _) = ui::page_content(
         "Diagnostics",
         "What the kernel, the compositor and Xwayland report about your displays, with likely \
          problems at the top. Copy or save the report when asking for help.",
-    ));
+    );
+    page.set_spacing(10);
     let (report_scroll, report) = text_view();
     let (live_scroll, live_view) = text_view();
     live_scroll.set_vexpand(false);
@@ -97,7 +89,6 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
         live_frame: gtk::Frame::builder().label("Live events").child(&live_scroll).visible(false).build(),
         live_view,
         live_log: LiveLog::default(),
-        loaded: Cell::new(false),
     });
 
     let buttons = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -112,18 +103,13 @@ fn build(_win: &gtk::ApplicationWindow) -> gtk::Widget {
     page.append(&ui.live_frame);
 
     connect(&ui, &page);
+    load(&ui);
     page.upcast()
 }
 
-/// What the page does: the report when first shown and on Refresh, Copy, Save, the live
-/// log on and off (and off when the page is destroyed).
+/// What the page does: Refresh, Copy, Save, the live log on and off (and off when the
+/// page is destroyed).
 fn connect(ui: &Rc<Ui>, page: &gtk::Box) {
-    let u = ui.clone();
-    page.connect_map(move |_| {
-        if !u.loaded.replace(true) {
-            load(&u);
-        }
-    });
     let u = ui.clone();
     ui.refresh.connect_clicked(move |_| load(&u));
     let u = ui.clone();
@@ -149,12 +135,9 @@ fn connect(ui: &Rc<Ui>, page: &gtk::Box) {
 /// Collects the report (off the GUI thread: journalctl and nvidia-smi take a moment) and
 /// shows it from the top.
 fn load(ui: &Rc<Ui>) {
-    ui.refresh.set_sensitive(false);
     ui.status.info("Collecting…");
-    let ui = ui.clone();
-    let task = gtk::gio::spawn_blocking(diag::report);
-    glib::spawn_future_local(async move {
-        let text = task.await.unwrap_or_else(|_| "report failed".into());
+    let (ui, refresh) = (ui.clone(), ui.refresh.clone());
+    ui::bg_button(&refresh, diag::report, move |text| {
         let buf = ui.report.buffer();
         buf.set_text(&text);
         // start at the findings, not at the end of the kernel log
@@ -163,7 +146,6 @@ fn load(ui: &Rc<Ui>) {
         ui.report.scroll_mark_onscreen(&mark);
         buf.delete_mark(&mark);
         ui.status.clear();
-        ui.refresh.set_sensitive(true);
     });
 }
 

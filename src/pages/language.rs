@@ -143,14 +143,10 @@ fn load(ui: &Rc<Ui>) {
     let installed = locale::installed();
     let available = locale::available(&installed);
     let names: Vec<String> = installed.iter().map(|l| locale::name(l)).collect();
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    ui.lang.set_model(Some(&gtk::StringList::new(&names)));
-    let mut fmt = vec!["Same as display language"];
-    fmt.extend(names.iter());
-    ui.formats.set_model(Some(&gtk::StringList::new(&fmt)));
-    let more: Vec<String> = available.iter().map(|l| locale::name(l)).collect();
-    let more: Vec<&str> = more.iter().map(String::as_str).collect();
-    ui.more.set_model(Some(&gtk::StringList::new(&more)));
+    ui.lang.set_model(Some(&names.iter().cloned().collect::<gtk::StringList>()));
+    let formats: gtk::StringList = std::iter::once("Same as display language".to_string()).chain(names).collect();
+    ui.formats.set_model(Some(&formats));
+    ui.more.set_model(Some(&available.iter().map(|l| locale::name(l)).collect::<gtk::StringList>()));
     ui.install.set_sensitive(!available.is_empty());
 
     let lang = locale::current("LANG").unwrap_or_else(|| "en_US.UTF-8".into());

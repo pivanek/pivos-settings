@@ -147,12 +147,10 @@ fn delete(ui: &Rc<Ui>) {
 /// thread); this window takes the new colours too.
 fn apply(ui: &Rc<Ui>) {
     let p = selected_palette(ui);
-    ui.apply.set_sensitive(false);
     ui.status.info("Applying…");
     let u = ui.clone();
     let name = p.name.clone();
-    ui::bg(move || theme::apply(&p), move |r| {
-        u.apply.set_sensitive(true);
+    ui::bg_button(&ui.apply, move || theme::apply(&p), move |r| {
         match r {
             Ok(notes) => {
                 ui::reload_theme();

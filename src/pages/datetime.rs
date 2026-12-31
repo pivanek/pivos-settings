@@ -200,8 +200,7 @@ fn zone_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
     }
     // ListView, not ui::picker: only the rows on screen exist (there are about 600 zones)
     let zones = ui.zones.borrow();
-    let names: Vec<&str> = zones.iter().map(String::as_str).collect();
-    let model = gtk::StringList::new(&names);
+    let model: gtk::StringList = zones.iter().cloned().collect();
     let filter = gtk::StringFilter::new(Some(gtk::PropertyExpression::new(
         gtk::StringObject::static_type(),
         None::<&gtk::Expression>,
@@ -226,11 +225,10 @@ fn zone_dialog(ui: &Rc<Ui>, win: &gtk::ApplicationWindow) {
     let list = gtk::ListView::new(Some(selection.clone()), Some(factory));
     list.set_single_click_activate(true);
     let current = ui.chosen.borrow().clone();
-    if let Some(i) = names.iter().position(|z| *z == current) {
+    if let Some(i) = zones.iter().position(|z| *z == current) {
         selection.set_selected(i as u32);
         list.scroll_to(i as u32, gtk::ListScrollFlags::NONE, None);
     }
-    drop(names);
     drop(zones);
     let (dialog, search) = ui::search_dialog(win, "Time zone", "Search, e.g. Prague or New York", &list);
     // typing a name in spaces works too: "new york" -> New_York

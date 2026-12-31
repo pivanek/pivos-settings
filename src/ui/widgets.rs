@@ -8,6 +8,18 @@ use super::activity::Event;
 /// Standard scrolled page with margins; returns (scroller, content box, header). The page
 /// returns the scroller; tools such as Refresh go in the header (see `page_header`).
 pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box, gtk::Box) {
+    let (content, header) = page_content(title, subtitle);
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&content)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .build();
+    (scroll, content, header)
+}
+
+/// The same page without the scroller, for a page whose parts scroll themselves
+/// (Diagnostics); returns (content box, header).
+pub fn page_content(title: &str, subtitle: &str) -> (gtk::Box, gtk::Box) {
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .spacing(20)
@@ -18,17 +30,12 @@ pub fn page(title: &str, subtitle: &str) -> (gtk::ScrolledWindow, gtk::Box, gtk:
         .build();
     let header = page_header(title, subtitle);
     content.append(&header);
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&content)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .build();
-    (scroll, content, header)
+    (content, header)
 }
 
 /// Page header used by all pages: title and subtitle on the left. The page's tools
 /// (Refresh, Copy) can be appended to the returned box; they end up on the right.
-pub fn page_header(title: &str, subtitle: &str) -> gtk::Box {
+fn page_header(title: &str, subtitle: &str) -> gtk::Box {
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let title_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
     let main_title = gtk::Label::builder().label(title).xalign(0.0).build();
