@@ -263,6 +263,18 @@ pub fn scan(dir: &Path, progress: &Progress) -> Result<Listing, String> {
     Ok(Listing { path: dir.to_path_buf(), entries })
 }
 
+/// Space `path` and everything under it take (on its filesystem, hard links once);
+/// 0 when it does not exist. Err only when cancelled.
+pub fn size(path: &Path, progress: &Progress) -> Result<u64, String> {
+    let Ok(m) = std::fs::symlink_metadata(path) else { return Ok(0) };
+    let mut seen = HashSet::new();
+    let own = once(&m, &mut seen);
+    if !m.is_dir() {
+        return Ok(own);
+    }
+    Ok(own + folder_size(path, m.dev(), &mut seen, progress)?.map_or(0, |(bytes, _)| bytes))
+}
+
 /// Biggest first; equal sizes by name.
 pub fn sort_entries(entries: &mut [Entry]) {
     entries.sort_by(|a, b| b.bytes.cmp(&a.bytes).then_with(|| a.name.cmp(&b.name)));

@@ -22,7 +22,7 @@ start, about 57 MB in tools that also count shared libraries (RSS).
 | Startup Apps | What starts after login (~/.config/autostart), on/off, add, remove        |
 | PivOS Apps   | Install, update, remove PivOS's own apps ([pivos] repository) and optional components |
 | Packages     | Update this app; remove applications, unused dependencies, package cache |
-| Storage      | Free space per disk; the biggest folders in home, click to go deeper     |
+| Storage      | Free space per disk; caches, each with its own Clean; the biggest folders in home |
 | Diagnostics  | Display report with likely problems at the top                           |
 | Passwords    | Only with the optional oo7: stored passwords, lock / unlock, keyring password |
 
@@ -102,6 +102,7 @@ pivos-settings pages                          page ids for --page ("hidden": opt
 pivos-settings displays list | apply          outputs; apply the saved layout (at login)
 pivos-settings diag | about                   text reports
 pivos-settings storage                        mounted disks: used, free, total
+pivos-settings storage caches                 the caches Storage offers to clean (only reads)
 pivos-settings theme list | apply NAME        palettes
 pivos-settings theme export NAME FILE | import FILE
 pivos-settings theme ensure                   write the theme files once (at login)

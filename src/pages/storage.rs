@@ -1,5 +1,6 @@
-//! Storage page: free space of each disk, and what takes the space in the home folder,
-//! biggest first, with a click to go deeper (like `du -x` sorted).
+//! Storage page: free space of each disk, the caches (each with its own Clean button and
+//! a confirmation that says what goes and whether it comes back), and what takes the
+//! space in the home folder, biggest first, with a click to go deeper (like `du -x` sorted).
 //! The scans run off the GUI thread and stop when the page is left; nothing scanned is
 //! kept after that.
 
@@ -12,9 +13,10 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use super::Page;
+use crate::caches::{self, Cache, Clean};
 use crate::files::{self, size_text};
 use crate::storage::{self, Disk, Entry, Kind, Listing, Progress};
-use crate::ui;
+use crate::{packages, ui};
 
 pub const PAGE: Page = Page {
     id: "storage",
@@ -39,6 +41,13 @@ struct Ui {
     win: gtk::ApplicationWindow,
     /// One row per filesystem (`show_disks`).
     disks: gtk::Box,
+    /// One row per cache (`show_caches`).
+    caches: gtk::Box,
+    /// Spinner and text while the caches are measured.
+    caches_progress: gtk::Box,
+    caches_label: gtk::Label,
+    /// The search for caches that runs now.
+    caches_scan: RefCell<Option<Arc<Progress>>>,
     /// The folder shown.
     path: gtk::Label,
     /// Back to the folder above (without scanning it again).
@@ -70,11 +79,15 @@ struct Ui {
 fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     let (scroll, page, _) = ui::page(
         "Storage",
-        "Free space on each disk, and what takes the space in your home folder. Click a folder to look inside.",
+        "Free space on each disk, caches you can clean, and what takes the space in your home folder.",
     );
     let ui = Rc::new(Ui {
         win: win.clone(),
         disks: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        caches: gtk::Box::new(gtk::Orientation::Vertical, 8),
+        caches_progress: gtk::Box::new(gtk::Orientation::Horizontal, 8),
+        caches_label: ui::dim("Measuring the caches…"),
+        caches_scan: RefCell::new(None),
         path: gtk::Label::builder()
             .xalign(0.0)
             .hexpand(true)
@@ -100,6 +113,14 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     inner.append(&ui.disks);
     page.append(&g);
 
+    let (g, inner) = ui::group("Caches");
+    let spinner = gtk::Spinner::builder().spinning(true).build();
+    ui.caches_progress.append(&spinner);
+    ui.caches_progress.append(&ui.caches_label);
+    inner.append(&ui.caches_progress);
+    inner.append(&ui.caches);
+    page.append(&g);
+
     let (g, inner) = ui::group("What takes the space");
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     bar.append(&ui.up);
@@ -120,6 +141,14 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
     footer.append(ui.status.widget());
 
     connect(&ui, &scroll);
+    let (u, s) = (ui.clone(), scroll.clone());
+    // back from a terminal that cleaned something: measure again
+    ui::on_return(win, move || {
+        if s.is_mapped() && u.caches_scan.borrow().is_none() {
+            load_disks(&u);
+            load_caches(&u);
+        }
+    });
     ui::with_footer(&scroll, &footer)
 }
 
@@ -129,6 +158,7 @@ fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow) {
     let u = ui.clone();
     scroll.connect_map(move |_| {
         load_disks(&u);
+        load_caches(&u);
         if u.levels.borrow().is_empty() {
             open(&u, files::home(), false);
         }
@@ -140,6 +170,7 @@ fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow) {
     let u = ui.clone();
     ui.reload.connect_clicked(move |_| {
         load_disks(&u);
+        load_caches(&u);
         let current = u.levels.borrow().last().map(|l| l.path.clone());
         open(&u, current.unwrap_or_else(files::home), true);
     });
@@ -171,6 +202,10 @@ fn forget(ui: &Ui) {
     if let Some(p) = ui.scan.borrow_mut().take() {
         p.cancel();
     }
+    if let Some(p) = ui.caches_scan.borrow_mut().take() {
+        p.cancel();
+    }
+    ui::clear(&ui.caches);
     ui.levels.borrow_mut().clear();
     ui::clear(&ui.list);
     ui.summary.set_text("");
@@ -223,6 +258,199 @@ fn show_disks(ui: &Ui, disks: &[Disk]) {
         b.append(&right);
         ui.disks.append(&b);
     }
+}
+
+/// Measures the caches off the GUI thread and shows them; a search that still runs is
+/// cancelled.
+fn load_caches(ui: &Rc<Ui>) {
+    if let Some(old) = ui.caches_scan.borrow_mut().take() {
+        old.cancel();
+    }
+    let progress = Arc::new(Progress::default());
+    *ui.caches_scan.borrow_mut() = Some(progress.clone());
+    ui.caches_progress.set_visible(true);
+    ui.caches_label.set_text("Measuring the caches…");
+    let (u, p) = (ui.clone(), progress.clone());
+    ui::bg(
+        move || caches::find_here(&p),
+        move |r| {
+            let current = u.caches_scan.borrow().as_ref().is_some_and(|p| Arc::ptr_eq(p, &progress));
+            if !current {
+                return;
+            }
+            u.caches_scan.borrow_mut().take();
+            u.caches_progress.set_visible(false);
+            match r {
+                Ok(c) => show_caches(&u, c),
+                Err(e) => u.status.error(&e),
+            }
+        },
+    );
+}
+
+/// One row per cache: what it is, its size, Clean… (or why not now), and what is in it.
+fn show_caches(ui: &Rc<Ui>, list: Vec<Cache>) {
+    ui::clear(&ui.caches);
+    if list.is_empty() {
+        ui.caches.append(&ui::dim("No caches found"));
+    }
+    for (i, c) in list.into_iter().enumerate() {
+        if i > 0 {
+            ui.caches.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        }
+        let b = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        let texts = ui::item_texts(&c.title, &[&c.about]);
+        // what is in it: the biggest parts (all of them are in the dialog)
+        for (name, bytes) in c.items.iter().take(5) {
+            texts.append(&ui::note(&format!("{}  {name}", size_text(*bytes))));
+        }
+        if c.items.len() > 5 {
+            texts.append(&ui::note(&format!("and {} more", c.items.len() - 5)));
+        }
+        b.append(&texts);
+        let size = ui::value();
+        size.set_width_chars(10);
+        size.set_text(&c.bytes.map_or_else(|| "?".to_string(), size_text));
+        b.append(&size);
+        // the same width with a button or a reason, so the sizes line up
+        let end = gtk::Box::builder().width_request(150).hexpand(false).valign(gtk::Align::Center).build();
+        match &c.blocked {
+            // written out: a tooltip does not show on a disabled button
+            Some(why) => {
+                let l = ui::note(why);
+                l.set_xalign(1.0);
+                l.set_hexpand(true);
+                end.append(&l);
+            }
+            None => {
+                let btn = gtk::Button::builder().label("Clean…").halign(gtk::Align::End).hexpand(true).build();
+                btn.set_sensitive(!c.is_empty());
+                let (u, c) = (ui.clone(), Rc::new(c));
+                btn.connect_clicked(move |_| confirm_clean(&u, &c));
+                end.append(&btn);
+            }
+        }
+        b.append(&end);
+        ui.caches.append(&b);
+    }
+}
+
+/// The confirmation for cleaning `c`: what goes and whether it comes back, the choice
+/// it needs (which build folders, how much of the pacman cache), then the cleaning.
+fn confirm_clean(ui: &Rc<Ui>, c: &Rc<Cache>) {
+    let dialog = ui::Dialog::new(&ui.win, &format!("Clean: {}", c.title), 460);
+    dialog.append(&ui::dim(&c.confirm));
+    let size = c.bytes.map(|b| format!("Takes {} now.", size_text(b)));
+    if let Some(s) = &size {
+        dialog.append(&ui::note(s));
+    }
+    // the choices the dialog offers, read when the button is clicked
+    let mut picks: Vec<(gtk::CheckButton, PathBuf)> = Vec::new();
+    let mut keep_newest: Option<gtk::CheckButton> = None;
+    let action = match &c.clean {
+        Clean::Delete(_) | Clean::Command(_) => "_Delete",
+        Clean::Terminal(script) => {
+            dialog.append(&command_label(script));
+            "_Open terminal"
+        }
+        Clean::Pacman { keep_newest: keep, all } => {
+            let k = gtk::CheckButton::with_label(&format!("Keep the installed version of each package ({keep})"));
+            let a = gtk::CheckButton::with_label(&format!("Delete every downloaded package ({all})"));
+            a.set_group(Some(&k));
+            k.set_active(true);
+            dialog.append(&k);
+            dialog.append(&a);
+            keep_newest = Some(k);
+            "_Open terminal"
+        }
+        Clean::Packages(names) => {
+            let l = ui::note(&names.join(", "));
+            l.set_selectable(true);
+            dialog.append(&l);
+            "_Open terminal"
+        }
+        Clean::Pick(paths) => {
+            let list = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            for ((name, bytes), path) in c.items.iter().zip(paths) {
+                let check = gtk::CheckButton::with_label(&format!("{name}  ({})", size_text(*bytes)));
+                list.append(&check);
+                picks.push((check, path.clone()));
+            }
+            let scroll = gtk::ScrolledWindow::builder()
+                .child(&list)
+                .hscrollbar_policy(gtk::PolicyType::Never)
+                .propagate_natural_height(true)
+                .max_content_height(320)
+                .build();
+            dialog.append(&scroll);
+            "_Delete selected"
+        }
+    };
+    let ok = dialog.buttons("Cancel", action, ui::ButtonKind::Destructive);
+    let (u, c, d) = (ui.clone(), c.clone(), dialog.clone());
+    ok.connect_clicked(move |_| {
+        let title = c.title.clone();
+        match &c.clean {
+            Clean::Delete(paths) => delete(&u, &title, paths.clone()),
+            Clean::Pick(_) => {
+                let chosen: Vec<PathBuf> = picks.iter().filter(|(b, _)| b.is_active()).map(|(_, p)| p.clone()).collect();
+                if chosen.is_empty() {
+                    d.error("Pick at least one folder.");
+                    return;
+                }
+                delete(&u, &title, chosen);
+            }
+            Clean::Command(argv) => {
+                let argv = argv.clone();
+                let u2 = u.clone();
+                u.status.run(
+                    &format!("Cleaning {title}…"),
+                    &format!("{title}: cleaned"),
+                    move || crate::command::run(&argv[0], &argv[1..].iter().map(String::as_str).collect::<Vec<_>>()).map(|_| ()),
+                    move || after_clean(&u2),
+                );
+            }
+            Clean::Terminal(script) => {
+                u.status.terminal(script, &format!("clean {title}"));
+            }
+            Clean::Pacman { keep_newest: keep, all } => {
+                let script = if keep_newest.as_ref().is_some_and(|k| k.is_active()) { keep } else { all };
+                u.status.terminal(script, &format!("clean {title}"));
+            }
+            Clean::Packages(names) => match packages::remove_script(names) {
+                Some(script) => {
+                    u.status.terminal(&script, "remove the unused packages");
+                }
+                None => u.status.error("Nothing to remove"),
+            },
+        }
+        d.close();
+    });
+    dialog.present();
+}
+
+/// The command a terminal will run, as selectable text.
+fn command_label(script: &str) -> gtk::Label {
+    gtk::Label::builder().label(script).xalign(0.0).wrap(true).selectable(true).css_classes(["mono"]).build()
+}
+
+/// Deletes `paths` off the GUI thread (only inside home and the Steam libraries), then
+/// measures again.
+fn delete(ui: &Rc<Ui>, title: &str, paths: Vec<PathBuf>) {
+    let u = ui.clone();
+    ui.status.run(
+        &format!("Cleaning {title}…"),
+        &format!("{title}: cleaned"),
+        move || caches::delete(&paths, &caches::allowed(&files::home())).map(|_| ()),
+        move || after_clean(&u),
+    );
+}
+
+/// After cleaning: the disks and the caches again; the folder view is scanned again
+/// when it is used (its sizes are old now).
+fn after_clean(ui: &Rc<Ui>) {
+    load_disks(ui);
+    load_caches(ui);
 }
 
 /// A thin bar filled to `fraction` (0.0 to 1.0).
