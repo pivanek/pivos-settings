@@ -11,6 +11,8 @@
 //!   pivos-settings about              print information about this computer
 //!   pivos-settings storage            mounted disks: used, free, total
 //!   pivos-settings storage caches     the caches the Storage page offers to clean (only reads)
+//!   pivos-settings storage scan PATH  sizes of what is in PATH, as lines (only reads; the
+//!                                     page runs `storage serve`, the same for paths from stdin, with pkexec)
 //!   pivos-settings theme list         palettes, * marks the applied one
 //!   pivos-settings theme apply NAME   apply a palette to the whole desktop
 //!   pivos-settings theme export NAME FILE / theme import FILE   share palettes as JSON
@@ -52,7 +54,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | pages | displays list | displays apply | diag | about | storage [caches] | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | pages | displays list | displays apply | diag | about | storage [caches | scan PATH] | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -67,6 +69,12 @@ fn main() -> ExitCode {
         ["diag"] => print(Ok(diag::report())),
         ["about"] => print(Ok(sysinfo::as_text(&sysinfo::collect()))),
         ["storage"] => print(storage::disks().map(|d| storage::as_text(&d))),
+        // read-only helpers of the Storage page's system view (run through pkexec)
+        ["storage", "scan", path] => match storage::scan_command(path) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => fail(&e),
+        },
+        ["storage", "serve"] => storage::serve(),
         ["storage", "caches"] => print(caches::find_here(&storage::Progress::default()).map(|c| caches::as_text(&c))),
         ["theme", "list"] => {
             let cur = theme::current().name;

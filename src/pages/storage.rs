@@ -2,11 +2,12 @@
 //! a confirmation that says what goes and whether it comes back), and what takes the
 //! space in the home folder, biggest first, with a click to go deeper (like `du -x` sorted).
 //! The scans run off the GUI thread and stop when the page is left; nothing scanned is
-//! kept after that.
+//! kept after that. System folders (/ and the other mount points) are read by a small
+//! read-only helper of this program run through pkexec, so the GUI never runs as root.
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -48,6 +49,19 @@ struct Ui {
     caches_label: gtk::Label,
     /// The search for caches that runs now.
     caches_scan: RefCell<Option<Arc<Progress>>>,
+    /// Where the folder view starts: home, or a system mount point (read as root).
+    place: gtk::DropDown,
+    /// The places of `place`, same order: None is home.
+    places: RefCell<Vec<Option<PathBuf>>>,
+    /// Set while `place` is changed by the page itself, not by the user.
+    updating_place: Cell<bool>,
+    /// The home levels while a system place is shown, to come back without scanning.
+    saved_home: RefCell<Vec<Listing>>,
+    /// The root helper while a system place is shown.
+    helper: RefCell<Option<storage::Helper>>,
+    /// The folder asked from the helper: its path, whether it replaces the shown level,
+    /// and the entries received so far.
+    pending: RefCell<Option<(PathBuf, bool, Vec<Entry>)>>,
     /// The folder shown.
     path: gtk::Label,
     /// Back to the folder above (without scanning it again).
@@ -88,6 +102,12 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
         caches_progress: gtk::Box::new(gtk::Orientation::Horizontal, 8),
         caches_label: ui::dim("Measuring the caches…"),
         caches_scan: RefCell::new(None),
+        place: gtk::DropDown::from_strings(&["Home"]),
+        places: RefCell::new(vec![None]),
+        updating_place: Cell::new(false),
+        saved_home: RefCell::new(Vec::new()),
+        helper: RefCell::new(None),
+        pending: RefCell::new(None),
         path: gtk::Label::builder()
             .xalign(0.0)
             .hexpand(true)
@@ -123,6 +143,8 @@ fn build(win: &gtk::ApplicationWindow) -> gtk::Widget {
 
     let (g, inner) = ui::group("What takes the space");
     let bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    ui.place.set_tooltip_text(Some("Home, or a system disk (asks for the administrator password)"));
+    bar.append(&ui.place);
     bar.append(&ui.up);
     bar.append(&ui.path);
     bar.append(&ui.open);
@@ -168,6 +190,14 @@ fn connect(ui: &Rc<Ui>, scroll: &gtk::ScrolledWindow) {
     let u = ui.clone();
     ui.up.connect_clicked(move |_| up(&u));
     let u = ui.clone();
+    ui.place.connect_selected_notify(move |dd| {
+        if u.updating_place.get() {
+            return;
+        }
+        let place = u.places.borrow().get(dd.selected() as usize).cloned().flatten();
+        switch_place(&u, place);
+    });
+    let u = ui.clone();
     ui.reload.connect_clicked(move |_| {
         load_disks(&u);
         load_caches(&u);
@@ -206,6 +236,11 @@ fn forget(ui: &Ui) {
         p.cancel();
     }
     ui::clear(&ui.caches);
+    // dropping the helper closes its stdin: it ends, even as root
+    ui.helper.borrow_mut().take();
+    ui.pending.borrow_mut().take();
+    ui.saved_home.borrow_mut().clear();
+    select_place(ui, 0);
     ui.levels.borrow_mut().clear();
     ui::clear(&ui.list);
     ui.summary.set_text("");
@@ -219,6 +254,7 @@ fn load_disks(ui: &Rc<Ui>) {
     ui::bg(storage::disks, move |r| match r {
         Ok(d) => {
             show_disks(&ui, &d);
+            update_places(&ui, &d);
             *ui.disk_list.borrow_mut() = d;
             show_summary(&ui);
         }
@@ -472,6 +508,10 @@ fn open(ui: &Rc<Ui>, dir: PathBuf, replace: bool) {
     if let Some(old) = ui.scan.borrow_mut().take() {
         old.cancel();
     }
+    if ui.helper.borrow().is_some() {
+        open_root(ui, dir, replace);
+        return;
+    }
     let progress = Arc::new(Progress::default());
     *ui.scan.borrow_mut() = Some(progress.clone());
     ui.status.clear();
@@ -516,6 +556,175 @@ fn open(ui: &Rc<Ui>, dir: PathBuf, replace: bool) {
             show_level(&u);
         },
     );
+}
+
+// ---- system places through the root helper ----
+
+/// The places: home, then the mount points of the disks that are not inside home.
+fn update_places(ui: &Ui, disks: &[Disk]) {
+    let home = files::home();
+    let mut places: Vec<Option<PathBuf>> = vec![None];
+    for d in disks {
+        for m in &d.mounts {
+            let p = PathBuf::from(m);
+            if !p.starts_with(&home) && !places.contains(&Some(p.clone())) {
+                places.push(Some(p));
+            }
+        }
+    }
+    if *ui.places.borrow() == places {
+        return;
+    }
+    let shown = ui.places.borrow().get(ui.place.selected() as usize).cloned().flatten();
+    let names: Vec<String> = places
+        .iter()
+        .map(|p| match p {
+            None => "Home".to_string(),
+            Some(p) if p == Path::new("/") => "System (/)".to_string(),
+            Some(p) => p.display().to_string(),
+        })
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    ui.updating_place.set(true);
+    ui.place.set_model(Some(&gtk::StringList::new(&names)));
+    let index = places.iter().position(|p| *p == shown).unwrap_or(0);
+    ui.place.set_selected(index as u32);
+    ui.updating_place.set(false);
+    *ui.places.borrow_mut() = places;
+}
+
+/// Selects place `index` without acting on it.
+fn select_place(ui: &Ui, index: u32) {
+    ui.updating_place.set(true);
+    ui.place.set_selected(index);
+    ui.updating_place.set(false);
+}
+
+/// Shows `place`: home (None) as before, or a system mount point, which starts the
+/// root helper (pkexec asks for the password once per visit of the page).
+fn switch_place(ui: &Rc<Ui>, place: Option<PathBuf>) {
+    if let Some(old) = ui.scan.borrow_mut().take() {
+        old.cancel();
+    }
+    ui.pending.borrow_mut().take();
+    let was_home = ui.helper.borrow().is_none();
+    if was_home {
+        let home_levels = std::mem::take(&mut *ui.levels.borrow_mut());
+        if !home_levels.is_empty() {
+            *ui.saved_home.borrow_mut() = home_levels;
+        }
+    }
+    let Some(root) = place else {
+        back_home(ui);
+        return;
+    };
+    ui.levels.borrow_mut().clear();
+    if ui.helper.borrow().is_none() {
+        match storage::Helper::start_root() {
+            Ok(h) => {
+                *ui.helper.borrow_mut() = Some(h);
+                poll_helper(ui);
+            }
+            Err(e) => {
+                ui.status.error(&format!("System folders cannot be read: {e}"));
+                back_home(ui);
+                return;
+            }
+        }
+    }
+    open(ui, root, false);
+}
+
+/// Home again: the helper ends, the home levels come back (or home is scanned).
+fn back_home(ui: &Rc<Ui>) {
+    ui.helper.borrow_mut().take();
+    ui.pending.borrow_mut().take();
+    select_place(ui, 0);
+    let saved = std::mem::take(&mut *ui.saved_home.borrow_mut());
+    if saved.is_empty() {
+        ui.levels.borrow_mut().clear();
+        open(ui, files::home(), false);
+    } else {
+        *ui.levels.borrow_mut() = saved;
+        ui.progress.set_visible(false);
+        ui.spinner.stop();
+        show_level(ui);
+    }
+}
+
+/// Asks the helper for `dir`; `poll_helper` shows the answer.
+fn open_root(ui: &Rc<Ui>, dir: PathBuf, replace: bool) {
+    ui.status.clear();
+    ui.progress_label.set_text(&format!("Scanning {} as administrator…", dir.display()));
+    ui.progress.set_visible(true);
+    ui.spinner.start();
+    set_buttons(ui, false);
+    let sent = ui.helper.borrow_mut().as_mut().map(|h| h.scan(&dir));
+    match sent {
+        Some(Ok(())) => *ui.pending.borrow_mut() = Some((dir, replace, Vec::new())),
+        Some(Err(e)) => {
+            ui.status.error(&e);
+            back_home(ui);
+        }
+        None => {}
+    }
+}
+
+/// Reads what the helper sent, every 150 ms while it runs: progress, the entries of the
+/// asked folder, its end; when the helper ends (pkexec refused), back to home.
+fn poll_helper(ui: &Rc<Ui>) {
+    let ui = ui.clone();
+    glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+        let events: Vec<storage::HelperEvent> = match ui.helper.borrow().as_ref() {
+            Some(h) => h.events.try_iter().collect(),
+            None => return glib::ControlFlow::Break,
+        };
+        for ev in events {
+            match ev {
+                storage::HelperEvent::Message(m) => helper_message(&ui, m),
+                storage::HelperEvent::Exited(code, err) => {
+                    ui.status.error(&storage::refusal_text(code, &err));
+                    back_home(&ui);
+                    return glib::ControlFlow::Break;
+                }
+            }
+        }
+        glib::ControlFlow::Continue
+    });
+}
+
+/// One message of the helper about the folder asked for (older answers are ignored).
+fn helper_message(ui: &Rc<Ui>, m: storage::Message) {
+    use storage::Message;
+    let mut pending = ui.pending.borrow_mut();
+    let Some((path, _, entries)) = pending.as_mut() else { return };
+    match m {
+        Message::Progress(n) => ui.progress_label.set_text(&format!("Scanning as administrator… {n} items")),
+        Message::Entry(e) => entries.push(e),
+        Message::Done(p) if p == *path => {
+            let (path, replace, mut entries) = pending.take().expect("pending");
+            drop(pending);
+            storage::sort_entries(&mut entries);
+            let mut levels = ui.levels.borrow_mut();
+            if replace {
+                levels.pop();
+            }
+            levels.push(Listing { path, entries });
+            drop(levels);
+            ui.progress.set_visible(false);
+            ui.spinner.stop();
+            show_level(ui);
+        }
+        Message::Error(p, e) if p == *path => {
+            pending.take();
+            drop(pending);
+            ui.progress.set_visible(false);
+            ui.spinner.stop();
+            ui.status.error(&format!("{}: {e}", p.display()));
+            show_level(ui);
+        }
+        _ => {}
+    }
 }
 
 /// Whether `progress` belongs to the scan that runs now.

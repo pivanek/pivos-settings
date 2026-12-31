@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// One filesystem with its mount points (a btrfs filesystem is mounted once per
 /// subvolume: /, /home, /var/log, ... all share its space).
@@ -335,6 +336,259 @@ fn folder_size(
     Ok(Some((bytes, unreadable)))
 }
 
+// ---- the system: a read-only helper run as root ----
+//
+// `pivos-settings storage serve` reads folder paths on stdin, one per line, and answers
+// each with `Message` lines on stdout; a new path cancels the scan that runs. It ends
+// when stdin closes. The page runs it through pkexec, so it asks for the password once
+// per visit and the GUI itself never runs as root. It only reads, like `scan`.
+
+/// One line of the helper's output.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Message {
+    /// items read so far in the scan that runs
+    Progress(u64),
+    /// an entry of the folder being scanned
+    Entry(Entry),
+    /// the folder is scanned: its entries came before
+    Done(PathBuf),
+    /// the folder could not be scanned
+    Error(PathBuf, String),
+}
+
+/// Backslash, newline and tab written as `\\`, `\n`, `\t`: one message per line.
+fn escape_field(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t")
+}
+
+fn unescape_field(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some(other) => out.push(other),
+            None => out.push('\\'),
+        }
+    }
+    out
+}
+
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::File => "file",
+        Kind::Folder => "folder",
+        Kind::Unreadable => "unreadable",
+        Kind::OtherDisk => "other",
+    }
+}
+
+/// The line for `m` (without the newline).
+pub fn message_line(m: &Message) -> String {
+    match m {
+        Message::Progress(n) => format!("progress\t{n}"),
+        Message::Entry(e) => {
+            format!("entry\t{}\t{}\t{}\t{}", kind_name(e.kind), e.bytes, e.unreadable, escape_field(&e.name))
+        }
+        Message::Done(p) => format!("done\t{}", escape_field(&p.to_string_lossy())),
+        Message::Error(p, e) => format!("error\t{}\t{}", escape_field(&p.to_string_lossy()), escape_field(e)),
+    }
+}
+
+/// A line of the helper's output; None for anything else.
+pub fn parse_message(line: &str) -> Option<Message> {
+    let (tag, rest) = line.split_once('\t')?;
+    match tag {
+        "progress" => Some(Message::Progress(rest.parse().ok()?)),
+        "entry" => {
+            let mut f = rest.splitn(4, '\t');
+            let kind = match f.next()? {
+                "file" => Kind::File,
+                "folder" => Kind::Folder,
+                "unreadable" => Kind::Unreadable,
+                "other" => Kind::OtherDisk,
+                _ => return None,
+            };
+            let bytes = f.next()?.parse().ok()?;
+            let unreadable = f.next()?.parse().ok()?;
+            Some(Message::Entry(Entry { name: unescape_field(f.next()?), kind, bytes, unreadable }))
+        }
+        "done" => Some(Message::Done(PathBuf::from(unescape_field(rest)))),
+        "error" => {
+            let (p, e) = rest.split_once('\t')?;
+            Some(Message::Error(PathBuf::from(unescape_field(p)), unescape_field(e)))
+        }
+        _ => None,
+    }
+}
+
+/// A path the helper accepts: absolute, without `..`, an existing folder.
+fn helper_path(line: &str) -> Result<PathBuf, String> {
+    let p = PathBuf::from(unescape_field(line));
+    if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err("not an absolute path".into());
+    }
+    if !std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+        return Err("not a folder".into());
+    }
+    Ok(p)
+}
+
+/// Scans `dir` and writes its messages to `out`: progress while it runs, then the
+/// entries and Done, or Error. Nothing when it was cancelled.
+fn scan_to(dir: &Path, progress: &Arc<Progress>, out: &Arc<Mutex<std::io::Stdout>>) {
+    use std::io::Write;
+    let say = |m: &Message| {
+        let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = writeln!(o, "{}", message_line(m));
+        let _ = o.flush();
+    };
+    let finished = Arc::new(AtomicBool::new(false));
+    {
+        let (progress, finished, out) = (progress.clone(), finished.clone(), out.clone());
+        std::thread::spawn(move || {
+            while !finished.load(Ordering::Relaxed) && !progress.is_cancelled() {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = writeln!(o, "{}", message_line(&Message::Progress(progress.items.load(Ordering::Relaxed))));
+                let _ = o.flush();
+            }
+        });
+    }
+    let result = scan(dir, progress);
+    finished.store(true, Ordering::Relaxed);
+    match result {
+        Ok(l) => {
+            for e in l.entries {
+                say(&Message::Entry(e));
+            }
+            say(&Message::Done(dir.to_path_buf()));
+        }
+        Err(e) if e == CANCELLED => {}
+        Err(e) => say(&Message::Error(dir.to_path_buf(), e)),
+    }
+}
+
+/// `pivos-settings storage scan PATH`: one folder, then exit.
+pub fn scan_command(path: &str) -> Result<(), String> {
+    let dir = helper_path(path).map_err(|e| format!("{path}: {e}"))?;
+    scan_to(&dir, &Arc::new(Progress::default()), &Arc::new(Mutex::new(std::io::stdout())));
+    Ok(())
+}
+
+/// `pivos-settings storage serve`: folders from stdin until it closes.
+pub fn serve() -> ! {
+    use std::io::BufRead;
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+    let mut current: Option<Arc<Progress>> = None;
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        if let Some(p) = current.take() {
+            p.cancel();
+        }
+        match helper_path(&line) {
+            Ok(dir) => {
+                let progress = Arc::new(Progress::default());
+                current = Some(progress.clone());
+                let out = out.clone();
+                std::thread::spawn(move || scan_to(&dir, &progress, &out));
+            }
+            Err(e) => {
+                use std::io::Write;
+                let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+                let _ = writeln!(o, "{}", message_line(&Message::Error(PathBuf::from(unescape_field(&line)), e)));
+                let _ = o.flush();
+            }
+        }
+    }
+    // stdin closed: the page was left or the app ended; a scan still running goes with us
+    std::process::exit(0)
+}
+
+/// What the page hears from a running helper.
+#[derive(Debug, PartialEq)]
+pub enum HelperEvent {
+    Message(Message),
+    /// the helper ended: its exit code and what it printed on stderr (pkexec refused, ...)
+    Exited(Option<i32>, String),
+}
+
+/// The helper as the page sees it: send folders, receive events (a thread reads its
+/// output). Dropping it closes the helper's stdin, which ends it even as root.
+pub struct Helper {
+    stdin: std::process::ChildStdin,
+    pub events: std::sync::mpsc::Receiver<HelperEvent>,
+}
+
+impl Helper {
+    /// Starts `program` with `args` (pkexec and the helper command).
+    pub fn start(program: &str, args: &[&std::ffi::OsStr]) -> Result<Helper, String> {
+        use std::io::{BufRead, Read};
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("{program}: {e}"))?;
+        let stdin = child.stdin.take().ok_or("no stdin")?;
+        let stdout = child.stdout.take().ok_or("no stdout")?;
+        let mut stderr = child.stderr.take().ok_or("no stderr")?;
+        let (tx, events) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(stdout).lines() {
+                let Ok(line) = line else { break };
+                if let Some(m) = parse_message(&line) {
+                    if tx.send(HelperEvent::Message(m)).is_err() {
+                        break;
+                    }
+                }
+            }
+            let mut err = String::new();
+            let _ = stderr.read_to_string(&mut err);
+            let code = child.wait().ok().and_then(|s| s.code());
+            let _ = tx.send(HelperEvent::Exited(code, err.trim().to_string()));
+        });
+        Ok(Helper { stdin, events })
+    }
+
+    /// The helper of this app as root (pkexec asks for the password).
+    pub fn start_root() -> Result<Helper, String> {
+        if !Path::new("/usr/bin/pkexec").exists() {
+            return Err("pkexec is missing (package polkit)".into());
+        }
+        let exe = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
+        Helper::start("/usr/bin/pkexec", &[exe.as_os_str(), "storage".as_ref(), "serve".as_ref()])
+    }
+
+    /// Asks for `dir`; the scan that runs is cancelled.
+    pub fn scan(&mut self, dir: &Path) -> Result<(), String> {
+        use std::io::Write;
+        writeln!(self.stdin, "{}", escape_field(&dir.to_string_lossy()))
+            .and_then(|()| self.stdin.flush())
+            .map_err(|e| format!("the helper is gone: {e}"))
+    }
+}
+
+/// Why pkexec did not run the helper, from its exit code and stderr.
+pub fn refusal_text(code: Option<i32>, stderr: &str) -> String {
+    match code {
+        Some(126) => "The administrator password was not given, so system folders cannot be read.".into(),
+        Some(127) if stderr.contains("authentication agent") => {
+            "System folders need the administrator password, but no password dialog (polkit agent) runs in this session.".into()
+        }
+        Some(127) => format!("Not allowed to read system folders{}", if stderr.is_empty() { ".".into() } else { format!(": {stderr}") }),
+        _ if !stderr.is_empty() => format!("The system scan ended: {stderr}"),
+        _ => "The system scan ended.".into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +719,60 @@ tmpfs /tmp tmpfs rw 0 0\n\
         assert_eq!(scan(&d, &p), Err(CANCELLED.to_string()));
         assert!(scan(&d.join("missing"), &Progress::default()).is_err());
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn helper_messages_round_trip() {
+        let msgs = [
+            Message::Progress(12345),
+            Message::Entry(Entry { name: "weird\tname\nwith \\ all".into(), kind: Kind::Folder, bytes: 4096, unreadable: 2 }),
+            Message::Entry(Entry { name: "f".into(), kind: Kind::File, bytes: 1, unreadable: 0 }),
+            Message::Entry(Entry { name: "proc".into(), kind: Kind::OtherDisk, bytes: 0, unreadable: 0 }),
+            Message::Entry(Entry { name: "root".into(), kind: Kind::Unreadable, bytes: 0, unreadable: 0 }),
+            Message::Done(PathBuf::from("/var/lib")),
+            Message::Error(PathBuf::from("/x"), "Permission denied (os error 13)".into()),
+        ];
+        for m in msgs {
+            let line = message_line(&m);
+            assert!(!line.contains('\n'), "{line}");
+            assert_eq!(parse_message(&line), Some(m));
+        }
+        for bad in ["", "entry\tsock\t1\t0\tx", "entry\tfile\tx\t0\ty", "progress\t-1", "hello\tworld", "Error executing command"] {
+            assert_eq!(parse_message(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn helper_accepts_only_absolute_folders() {
+        let d = tmp("helper");
+        assert_eq!(helper_path(&d.to_string_lossy()), Ok(d.clone()));
+        assert!(helper_path("relative/dir").is_err());
+        assert!(helper_path(&format!("{}/../etc", d.display())).is_err());
+        write(&d.join("file"), 10);
+        assert!(helper_path(&d.join("file").to_string_lossy()).is_err());
+        assert!(helper_path(&d.join("missing").to_string_lossy()).is_err());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn helper_events_and_refusals() {
+        // a stand-in for pkexec + the helper: prints two messages and fails
+        let script = "read p; printf 'entry\\tfile\\t10\\t0\\ta\\ndone\\t%s\\n' \"$p\"; echo nope >&2; exit 126";
+        let mut h = Helper::start("sh", &["-c".as_ref(), script.as_ref()]).unwrap();
+        h.scan(Path::new("/tmp")).unwrap();
+        let events: Vec<HelperEvent> = h.events.iter().collect();
+        assert_eq!(
+            events,
+            vec![
+                HelperEvent::Message(Message::Entry(Entry { name: "a".into(), kind: Kind::File, bytes: 10, unreadable: 0 })),
+                HelperEvent::Message(Message::Done(PathBuf::from("/tmp"))),
+                HelperEvent::Exited(Some(126), "nope".into()),
+            ]
+        );
+        assert!(refusal_text(Some(126), "").contains("password was not given"));
+        assert!(refusal_text(Some(127), "Error executing command as another user: No authentication agent found.").contains("polkit agent"));
+        assert!(refusal_text(Some(127), "Not authorized").ends_with(": Not authorized"));
+        assert!(Helper::start("/nonexistent/pkexec", &[]).is_err());
     }
 
     #[test]
