@@ -16,6 +16,7 @@ mod passwords;
 mod pivosapps;
 mod sound;
 mod startup;
+mod storage;
 
 pub struct Page {
     /// stable name, used by `pivos-settings --page NAME`
@@ -82,6 +83,7 @@ pub fn all() -> Vec<Page> {
         startup::PAGE,
         pivosapps::PAGE,
         packages::PAGE,
+        storage::PAGE,
         passwords::PAGE,
         diagnostics::PAGE,
     ]

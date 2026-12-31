@@ -1,6 +1,6 @@
 //! Work that must not block the window: a function off the GUI thread (`bg`, `bg_button`),
 //! a monitor command while a page is shown (`watch`), a terminal for steps that need sudo
-//! (`open_terminal`, pages use `Status::terminal`) and noticing the user is back from it
+//! (`open_terminal`, pages use `Status::terminal`; `open_terminal_in` a folder) and noticing the user is back from it
 //! (`on_return`).
 
 use gtk::glib;
@@ -122,6 +122,16 @@ pub fn open_terminal(script: &str) -> Result<(), String> {
             .spawn()
             .is_ok();
         if ok {
+            return Ok(());
+        }
+    }
+    Err("no terminal found (foot or alacritty)".into())
+}
+
+/// Opens a terminal with a shell in `dir` (Storage: "Open terminal here").
+pub fn open_terminal_in(dir: &std::path::Path) -> Result<(), String> {
+    for term in ["xdg-terminal-exec", "foot", "alacritty"] {
+        if std::process::Command::new(term).current_dir(dir).spawn().is_ok() {
             return Ok(());
         }
     }

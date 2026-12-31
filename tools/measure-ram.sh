@@ -3,7 +3,7 @@
 # the user's settings are not touched (empty XDG_CONFIG_HOME).
 # Usage: tools/measure-ram.sh [BINARY] [PAGE...]
 #   BINARY  default target/release/pivos-settings (build it first)
-#   PAGE    pages opened at start, default: about packages apps
+#   PAGE    pages opened at start, default: about packages apps storage
 # Env: WAIT (seconds before measuring, default 5), MAX_RSS (MB, default 65): exits with 1
 # when a page uses more, so a change that costs memory is noticed.
 set -euo pipefail
@@ -11,7 +11,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BIN=${1:-$ROOT/target/release/pivos-settings}
 [[ $# -gt 0 ]] && shift
-PAGES=(about packages apps)
+PAGES=(about packages apps storage)
 [[ $# -gt 0 ]] && PAGES=("$@")
 WAIT=${WAIT:-5}
 MAX_RSS=${MAX_RSS:-65}

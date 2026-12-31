@@ -20,7 +20,7 @@ mod window;
 pub use activity::{log, Event};
 pub use dialogs::{open_file, picker, save_file, search_dialog, Dialog, FileKind};
 pub use status::Status;
-pub use tasks::{bg, bg_button, on_return, watch};
+pub use tasks::{bg, bg_button, on_return, open_terminal_in, watch};
 pub use widgets::{
     button, clear, dim, dot, footer, group, icon_button, item_texts, note, notice, page, page_content, row,
     styled_button, table, value, with_footer, ButtonKind,

@@ -9,6 +9,7 @@
 //!   pivos-settings displays apply     apply the saved layout (run from labwc autostart)
 //!   pivos-settings diag               print the display diagnostics report
 //!   pivos-settings about              print information about this computer
+//!   pivos-settings storage            mounted disks: used, free, total
 //!   pivos-settings theme list         palettes, * marks the applied one
 //!   pivos-settings theme apply NAME   apply a palette to the whole desktop
 //!   pivos-settings theme export NAME FILE / theme import FILE   share palettes as JSON
@@ -39,6 +40,7 @@ mod pointer;
 mod repo;
 mod secrets;
 mod search;
+mod storage;
 mod sysinfo;
 mod theme;
 mod ui;
@@ -48,7 +50,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | pages | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | pages | displays list | displays apply | diag | about | storage | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -62,6 +64,7 @@ fn main() -> ExitCode {
         ["pages"] => print(Ok(pages::as_text())),
         ["diag"] => print(Ok(diag::report())),
         ["about"] => print(Ok(sysinfo::as_text(&sysinfo::collect()))),
+        ["storage"] => print(storage::disks().map(|d| storage::as_text(&d))),
         ["theme", "list"] => {
             let cur = theme::current().name;
             let line = |p: &theme::Palette| {
