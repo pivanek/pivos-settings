@@ -64,15 +64,6 @@ fn keys(text: &str) -> BTreeMap<String, String> {
     map
 }
 
-fn desktops() -> Vec<String> {
-    std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|d| !d.is_empty())
-        .map(str::to_lowercase)
-        .collect()
-}
-
 /// Does the entry belong to this desktop at all? (OnlyShowIn=GNOME ones do not.)
 fn for_this_desktop(k: &BTreeMap<String, String>, desktops: &[String]) -> bool {
     let list = |key: &str| -> Vec<String> {
@@ -94,12 +85,8 @@ fn on(k: &BTreeMap<String, String>) -> bool {
 }
 
 fn files_in(dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(dir)
+    let mut v: Vec<(String, PathBuf)> = files::desktop_files(dir)
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
         .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), p)))
         .collect();
     v.sort();
@@ -108,7 +95,7 @@ fn files_in(dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Entries for this desktop, sorted by name.
 pub fn list() -> Vec<Entry> {
-    let desktops = desktops();
+    let desktops = files::current_desktops();
     let mut system: BTreeMap<String, PathBuf> = BTreeMap::new();
     // the first system dir wins, like the user's wins over all of them
     for dir in system_dirs().iter().rev() {
@@ -143,37 +130,9 @@ pub fn list() -> Vec<Entry> {
     out
 }
 
-/// `text` with `key=value` set in [Desktop Entry] (added after the group line if missing).
+/// `text` with `key=value` set in [Desktop Entry].
 fn with_key(text: &str, key: &str, value: &str) -> String {
-    let mut out = Vec::new();
-    let (mut inside, mut done) = (false, false);
-    for line in text.lines() {
-        let l = line.trim();
-        if l.starts_with('[') {
-            if inside && !done {
-                out.push(format!("{key}={value}"));
-                done = true;
-            }
-            inside = l == "[Desktop Entry]";
-            out.push(line.to_string());
-            continue;
-        }
-        if inside && l.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
-            if !done {
-                out.push(format!("{key}={value}"));
-                done = true;
-            }
-            continue;
-        }
-        out.push(line.to_string());
-    }
-    if !done {
-        if !inside {
-            out.push("[Desktop Entry]".into());
-        }
-        out.push(format!("{key}={value}"));
-    }
-    out.join("\n") + "\n"
+    files::ini_set(text, "Desktop Entry", key, value)
 }
 
 pub fn set_enabled(e: &Entry, enabled: bool) -> Result<(), String> {
@@ -278,16 +237,6 @@ mod tests {
         assert!(!for_this_desktop(&k("NotShowIn=labwc;"), &d));
         assert!(!for_this_desktop(&k("AutostartCondition=GSettings x y"), &d));
         assert!(on(&k("")) && !on(&k("Hidden=true")) && !on(&k("X-GNOME-Autostart-enabled=false")));
-    }
-
-    #[test]
-    fn sets_keys_in_the_entry_group() {
-        let t = "[Desktop Entry]\nName=A\nHidden=false\n\n[Desktop Action b]\nHidden=x\n";
-        let out = with_key(t, "Hidden", "true");
-        assert_eq!(out, "[Desktop Entry]\nName=A\nHidden=true\n\n[Desktop Action b]\nHidden=x\n");
-        let out = with_key("[Desktop Entry]\nName=A\n[Desktop Action b]\nExec=b\n", "Hidden", "true");
-        assert_eq!(out, "[Desktop Entry]\nName=A\nHidden=true\n[Desktop Action b]\nExec=b\n");
-        assert_eq!(with_key("[Desktop Entry]\nName=A", "Hidden", "true"), "[Desktop Entry]\nName=A\nHidden=true\n");
     }
 
     #[test]

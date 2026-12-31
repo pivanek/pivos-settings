@@ -107,12 +107,8 @@ pub fn set(k: &Kind, app_id: &str) -> Result<(), String> {
 /// Lists xdg-terminal-exec reads in the user's config, desktop-specific first.
 fn terminal_lists() -> Vec<PathBuf> {
     let dir = files::config_home();
-    let mut v: Vec<PathBuf> = std::env::var("XDG_CURRENT_DESKTOP")
-        .unwrap_or_default()
-        .split(':')
-        .filter(|d| !d.is_empty())
-        .map(|d| dir.join(format!("{}-xdg-terminals.list", d.to_lowercase())))
-        .collect();
+    let mut v: Vec<PathBuf> =
+        files::current_desktops().iter().map(|d| dir.join(format!("{d}-xdg-terminals.list"))).collect();
     v.push(dir.join("xdg-terminals.list"));
     v
 }

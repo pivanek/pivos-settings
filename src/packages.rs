@@ -3,10 +3,10 @@
 //! what it will do and asks (never --noconfirm).
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::command;
-use crate::files::size_text;
+use crate::files::{self, size_text};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Package {
@@ -119,21 +119,17 @@ fn parse_size(s: &str) -> u64 {
 
 /// Packages that own a visible launcher entry.
 fn app_packages() -> HashSet<String> {
-    let files: Vec<PathBuf> = std::fs::read_dir("/usr/share/applications")
+    let launchers: Vec<PathBuf> = files::desktop_files(Path::new("/usr/share/applications"))
         .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "desktop"))
         .filter(|p| !std::fs::read_to_string(p).unwrap_or_default().lines().any(|l| l.trim() == "NoDisplay=true"))
         .collect();
-    if files.is_empty() {
+    if launchers.is_empty() {
         return HashSet::new();
     }
     // files no package owns only add a line to stderr
     command::new("pacman")
         .args(["-Qqo", "--"])
-        .args(&files)
+        .args(&launchers)
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().map(str::to_string).collect())
         .unwrap_or_default()

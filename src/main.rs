@@ -55,95 +55,29 @@ fn main() -> ExitCode {
     match args.as_slice() {
         [] => ui::run(None),
         ["--page", page] => ui::run(Some(page.to_string())),
-        ["displays", "list"] => match displays::query() {
-            Ok(outputs) => {
-                for o in &outputs {
-                    println!("{}", o.summary());
-                }
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
+        ["displays", "list"] => print(displays::query().map(|outputs| outputs.iter().map(|o| o.summary() + "\n").collect())),
         // Xwayland may still be starting at login
-        ["displays", "apply"] => match displays::apply_saved(std::time::Duration::from_secs(15)) {
-            Ok(msg) => {
-                println!("{msg}");
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
-        ["diag"] => {
-            print!("{}", diag::report());
-            ExitCode::SUCCESS
-        }
-        ["about"] => {
-            print!("{}", sysinfo::as_text(&sysinfo::collect()));
-            ExitCode::SUCCESS
-        }
+        ["displays", "apply"] => print(displays::apply_saved(std::time::Duration::from_secs(15)).map(|msg| msg + "\n")),
+        ["diag"] => print(Ok(diag::report())),
+        ["about"] => print(Ok(sysinfo::as_text(&sysinfo::collect()))),
         ["theme", "list"] => {
             let cur = theme::current().name;
-            for p in theme::builtin().into_iter().chain(theme::custom()) {
+            let line = |p: &theme::Palette| {
                 let mark = if p.name == cur { "*" } else { " " };
-                println!("{mark} {} ({})", p.name, if p.dark { "dark" } else { "light" });
-            }
-            ExitCode::SUCCESS
+                format!("{mark} {} ({})\n", p.name, if p.dark { "dark" } else { "light" })
+            };
+            print(Ok(theme::all().iter().map(line).collect()))
         }
-        ["theme", "apply", name] => {
-            let found = theme::builtin()
-                .into_iter()
-                .chain(theme::custom())
-                .find(|p| p.name.eq_ignore_ascii_case(name));
-            match found.map(|p| theme::apply(&p)) {
-                Some(Ok(notes)) => {
-                    println!("applied {name}");
-                    for n in notes {
-                        println!("note: {n}");
-                    }
-                    ExitCode::SUCCESS
-                }
-                Some(Err(e)) => fail(&e),
-                None => fail(&format!("no palette called {name} (see: pivos-settings theme list)")),
-            }
-        }
+        ["theme", "apply", name] => print(palette(name).and_then(|p| theme::apply(&p)).map(|notes| {
+            format!("applied {name}\n") + &notes.iter().map(|n| format!("note: {n}\n")).collect::<String>()
+        })),
         ["theme", "export", name, file] => {
-            let found = theme::builtin()
-                .into_iter()
-                .chain(theme::custom())
-                .find(|p| p.name.eq_ignore_ascii_case(name));
-            match found.map(|p| theme::export(&p, std::path::Path::new(file))) {
-                Some(Ok(())) => ExitCode::SUCCESS,
-                Some(Err(e)) => fail(&e),
-                None => fail(&format!("no palette called {name}")),
-            }
+            print(palette(name).and_then(|p| theme::export(&p, std::path::Path::new(file))).map(|()| String::new()))
         }
-        ["theme", "import", file] => match theme::import(std::path::Path::new(file)) {
-            Ok(p) => {
-                println!("imported {}", p.name);
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
-        ["theme", "ensure"] => match theme::ensure() {
-            Ok(msg) => {
-                println!("{msg}");
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
-        ["packages"] => match packages::query() {
-            Ok(s) => {
-                print!("{}", packages::as_text(&s));
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
-        ["passwords"] => match secrets::query() {
-            Ok(s) => {
-                print!("{}", secrets::as_text(&s));
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
+        ["theme", "import", file] => print(theme::import(std::path::Path::new(file)).map(|p| format!("imported {}\n", p.name))),
+        ["theme", "ensure"] => print(theme::ensure().map(|msg| msg + "\n")),
+        ["packages"] => print(packages::query().map(|s| packages::as_text(&s))),
+        ["passwords"] => print(secrets::query().map(|s| secrets::as_text(&s))),
         ["passwords", action @ ("lock" | "unlock" | "change")] => {
             let collection = match secrets::query() {
                 Ok(secrets::State { collection: Some(c), .. }) => c,
@@ -158,38 +92,17 @@ fn main() -> ExitCode {
                     secrets::change_password(&collection, old, stdin_line())
                 }
             };
-            match r {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => fail(&e),
-            }
+            print(r.map(|()| String::new()))
         }
         // what Install… / Remove… on the PivOS Apps page run in the terminal (for tests)
         ["passwords", "script", which @ ("install" | "remove")] => {
-            println!("{}", if *which == "install" { secrets::install_script() } else { secrets::remove_script() });
-            ExitCode::SUCCESS
+            let script = if *which == "install" { secrets::install_script() } else { secrets::remove_script() };
+            print(Ok(format!("{script}\n")))
         }
-        ["passwords", "delete", item] => match secrets::delete(item) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => fail(&e),
-        },
-        ["pivos-apps"] => match repo::fetch() {
-            Ok(s) => {
-                print!("{}", repo::as_text(&s));
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
-        ["time"] => match clock::query() {
-            Ok(s) => {
-                print!("{}", clock::as_text(&s));
-                ExitCode::SUCCESS
-            }
-            Err(e) => fail(&e),
-        },
-        ["autostart", "list"] => {
-            print!("{}", autostart::as_text());
-            ExitCode::SUCCESS
-        }
+        ["passwords", "delete", item] => print(secrets::delete(item).map(|()| String::new())),
+        ["pivos-apps"] => print(repo::fetch().map(|s| repo::as_text(&s))),
+        ["time"] => print(clock::query().map(|s| clock::as_text(&s))),
+        ["autostart", "list"] => print(Ok(autostart::as_text())),
         ["autostart", "run"] => {
             let (started, errors) = autostart::run();
             for name in started {
@@ -200,24 +113,32 @@ fn main() -> ExitCode {
             }
             if errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
-        ["mouse"] => {
-            print!("{}", pointer::as_text());
-            ExitCode::SUCCESS
-        }
-        ["defaults", "list"] => {
-            print!("{}", defapps::as_text());
-            ExitCode::SUCCESS
-        }
-        ["defaults", "set", kind, app] => match defapps::kind(kind).map(|k| defapps::set(k, app)) {
-            Some(Ok(())) => ExitCode::SUCCESS,
-            Some(Err(e)) => fail(&e),
-            None => fail(&format!("no kind {kind} (see: pivos-settings defaults list)")),
-        },
-        ["-h" | "--help"] => {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
-        }
+        ["mouse"] => print(Ok(pointer::as_text())),
+        ["defaults", "list"] => print(Ok(defapps::as_text())),
+        ["defaults", "set", kind, app] => print(
+            defapps::kind(kind)
+                .ok_or_else(|| format!("no kind {kind} (see: pivos-settings defaults list)"))
+                .and_then(|k| defapps::set(k, app))
+                .map(|()| String::new()),
+        ),
+        ["-h" | "--help"] => print(Ok(format!("{USAGE}\n"))),
         _ => fail(USAGE),
+    }
+}
+
+/// The palette called `name` (any case), for the theme commands.
+fn palette(name: &str) -> Result<theme::Palette, String> {
+    theme::find(name).ok_or_else(|| format!("no palette called {name} (see: pivos-settings theme list)"))
+}
+
+/// Prints the output of a command and succeeds, or prints its error and fails.
+fn print(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e),
     }
 }
 

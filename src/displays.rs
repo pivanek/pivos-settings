@@ -52,27 +52,16 @@ pub struct Output {
 impl Output {
     /// Identifies the monitor itself (not the port it is plugged into).
     pub fn id(&self) -> String {
-        let parts: Vec<&str> = [&self.make, &self.model, &self.serial]
-            .iter()
-            .filter_map(|p| p.as_deref())
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .collect();
-        parts.join(" ")
+        known(&[&self.make, &self.model, &self.serial])
     }
 
     /// Human readable name: "Samsung Electric Company LS27DG30X" -> as reported.
     pub fn label(&self) -> String {
-        let make_model: Vec<&str> = [&self.make, &self.model]
-            .iter()
-            .filter_map(|p| p.as_deref())
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .collect();
+        let make_model = known(&[&self.make, &self.model]);
         if make_model.is_empty() {
             self.name.clone()
         } else {
-            format!("{} ({})", make_model.join(" "), self.name)
+            format!("{make_model} ({})", self.name)
         }
     }
 
@@ -137,6 +126,12 @@ impl Output {
             self.label()
         )
     }
+}
+
+/// The parts that are known, trimmed and joined with spaces ("Samsung LS27DG30X").
+fn known(parts: &[&Option<String>]) -> String {
+    let parts: Vec<&str> = parts.iter().filter_map(|p| p.as_deref()).map(str::trim).filter(|p| !p.is_empty()).collect();
+    parts.join(" ")
 }
 
 /// The state we set for one output; also what is saved.

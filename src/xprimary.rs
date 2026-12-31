@@ -4,6 +4,7 @@
 
 use std::time::{Duration, Instant};
 use x11rb::connection::Connection as _;
+use x11rb::errors::ReplyError;
 use x11rb::protocol::randr::{self, ConnectionExt as _};
 use x11rb::rust_connection::RustConnection;
 
@@ -31,32 +32,18 @@ fn connect() -> Result<(RustConnection, u32), String> {
 /// Outputs as Xwayland sees them, and the primary one.
 pub fn get() -> Result<(Option<String>, Vec<XOutput>), String> {
     let (conn, root) = connect()?;
-    let res = conn
-        .randr_get_screen_resources_current(root)
-        .map_err(err)?
-        .reply()
-        .map_err(err)?;
-    let prim = conn
-        .randr_get_output_primary(root)
-        .map_err(err)?
-        .reply()
-        .map_err(err)?
-        .output;
+    read(&conn, root).map_err(err)
+}
+
+fn read(conn: &RustConnection, root: u32) -> Result<(Option<String>, Vec<XOutput>), ReplyError> {
+    let (outputs, time) = outputs(conn, root)?;
+    let prim = conn.randr_get_output_primary(root)?.reply()?.output;
     let mut primary = None;
     let mut outs = Vec::new();
-    for &o in &res.outputs {
-        let info = conn
-            .randr_get_output_info(o, res.config_timestamp)
-            .map_err(err)?
-            .reply()
-            .map_err(err)?;
+    for (o, info) in outputs {
         let name = String::from_utf8_lossy(&info.name).into_owned();
         let geometry = if info.crtc != 0 {
-            let c = conn
-                .randr_get_crtc_info(info.crtc, res.config_timestamp)
-                .map_err(err)?
-                .reply()
-                .map_err(err)?;
+            let c = conn.randr_get_crtc_info(info.crtc, time)?.reply()?;
             Some((c.x, c.y, c.width, c.height))
         } else {
             None
@@ -73,29 +60,30 @@ pub fn get() -> Result<(Option<String>, Vec<XOutput>), String> {
     Ok((primary, outs))
 }
 
+/// Makes the output `name` the X11 primary one.
 pub fn set(name: &str) -> Result<(), String> {
     let (conn, root) = connect()?;
-    let res = conn
-        .randr_get_screen_resources_current(root)
-        .map_err(err)?
-        .reply()
-        .map_err(err)?;
+    let (outputs, _) = outputs(&conn, root).map_err(err)?;
+    let Some((o, _)) = outputs.iter().find(|(_, info)| info.name == name.as_bytes()) else {
+        return Err(format!("Xwayland has no output {name}"));
+    };
+    make_primary(&conn, root, *o).map_err(err)
+}
+
+fn make_primary(conn: &RustConnection, root: u32, output: u32) -> Result<(), ReplyError> {
+    conn.randr_set_output_primary(root, output)?.check()?;
+    Ok(conn.flush()?)
+}
+
+/// Each output with its info (name, connection, CRTC), and the time stamp that CRTC
+/// requests need.
+fn outputs(conn: &RustConnection, root: u32) -> Result<(Vec<(u32, randr::GetOutputInfoReply)>, u32), ReplyError> {
+    let res = conn.randr_get_screen_resources_current(root)?.reply()?;
+    let mut v = Vec::new();
     for &o in &res.outputs {
-        let info = conn
-            .randr_get_output_info(o, res.config_timestamp)
-            .map_err(err)?
-            .reply()
-            .map_err(err)?;
-        if info.name == name.as_bytes() {
-            conn.randr_set_output_primary(root, o)
-                .map_err(err)?
-                .check()
-                .map_err(err)?;
-            conn.flush().map_err(err)?;
-            return Ok(());
-        }
+        v.push((o, conn.randr_get_output_info(o, res.config_timestamp)?.reply()?));
     }
-    Err(format!("Xwayland has no output {name}"))
+    Ok((v, res.config_timestamp))
 }
 
 /// At login Xwayland and its outputs appear a moment after labwc starts.

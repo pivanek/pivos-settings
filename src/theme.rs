@@ -320,6 +320,18 @@ struct Current {
     palette: Palette,
 }
 
+/// The built-in palettes, then the user's.
+pub fn all() -> Vec<Palette> {
+    let mut v = builtin();
+    v.extend(custom());
+    v
+}
+
+/// The palette called `name` (any case).
+pub fn find(name: &str) -> Option<Palette> {
+    all().into_iter().find(|p| p.name.eq_ignore_ascii_case(name))
+}
+
 /// User palettes, sorted by name.
 pub fn custom() -> Vec<Palette> {
     let mut v: Vec<Palette> = std::fs::read_dir(palettes_dir())
@@ -381,7 +393,7 @@ pub fn import(path: &Path) -> Result<Palette, String> {
         serde_json::from_str(&text).map_err(|e| format!("{}: not a PivOS palette ({e})", path.display()))?;
     p.name = p.name.trim().to_string();
     validate(&p)?;
-    let taken: Vec<String> = builtin().into_iter().chain(custom()).map(|q| q.name.to_lowercase()).collect();
+    let taken: Vec<String> = all().iter().map(|q| q.name.to_lowercase()).collect();
     if taken.contains(&p.name.to_lowercase()) {
         let base = p.name.clone();
         p.name = (2..).map(|i| format!("{base} {i}")).find(|n| !taken.contains(&n.to_lowercase())).unwrap();
@@ -621,33 +633,7 @@ fn ensure_line(path: &Path, line: &str) -> Result<(), String> {
 /// Sets key=value under [Settings] of a GTK settings.ini, keeping the rest.
 fn set_gtk_setting(path: &Path, key: &str, value: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
-    let mut out = Vec::new();
-    let (mut in_settings, mut seen_section, mut done) = (false, false, false);
-    for line in text.lines() {
-        let l = line.trim();
-        if l.starts_with('[') {
-            if in_settings && !done {
-                out.push(format!("{key}={value}"));
-                done = true;
-            }
-            in_settings = l == "[Settings]";
-            seen_section |= in_settings;
-        } else if in_settings && l.split('=').next().map(str::trim) == Some(key) {
-            if !done {
-                out.push(format!("{key}={value}"));
-                done = true;
-            }
-            continue;
-        }
-        out.push(line.to_string());
-    }
-    if !done {
-        if !seen_section {
-            out.push("[Settings]".into());
-        }
-        out.push(format!("{key}={value}"));
-    }
-    files::write_atomic(path, &(out.join("\n") + "\n"))
+    files::write_atomic(path, &files::ini_set(&text, "Settings", key, value))
 }
 
 /// Writes every generated file and tells the running programs. Returns notes
