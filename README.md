@@ -97,6 +97,7 @@ For development, `tools/install-user.sh` installs the checkout for your user onl
 
 ```
 pivos-settings [--page NAME]                  open the window (on a page)
+pivos-settings pages                          page ids for --page ("hidden": optional component missing)
 pivos-settings displays list | apply          outputs; apply the saved layout (at login)
 pivos-settings diag | about                   text reports
 pivos-settings theme list | apply NAME        palettes
@@ -139,12 +140,18 @@ pacman lists what it will do and asks first.
 
 Needs Rust, GTK 4 and, for the package, base-devel.
 
-- `cargo build --release`, `cargo test --release`
+- `cargo build --release`, `cargo test --release`,
+  `cargo clippy --release --locked --all-targets -- -D warnings` (the release workflow fails on warnings)
 - `tools/build-repo.sh`: both packages (`packaging/PKGBUILD`, a split package) and a pacman
   repository in `out/repo/`. PivOS's `build.sh` copies it into the ISO when this repository is cloned
   next to PivOS.
 - Memory: `tools/measure-ram.sh` starts pages in a headless labwc of its own and fails
   above `MAX_RSS` (65 MB by default). Run it after every change.
+- Pages: `tools/test-headless.sh [BINARY] [PAGE...]` opens every page (list from
+  `pivos-settings pages`) in a headless labwc of its own, saves a screenshot of each to
+  `out/test-headless/`, and prints PASS, FAIL (the app exited, panicked or printed a GTK/GLib
+  CRITICAL or ERROR) or SKIP (optional component not installed) per page. Needs `grim`.
+  Builds nothing, so it can test an installed binary too (`tools/test-headless.sh /usr/bin/pivos-settings`).
 - Release: bump `version` in `Cargo.toml`, commit and push the tag `vX.Y.Z`. GitHub Actions
   builds the package and updates the `repo` release, which is the `[pivos]` repository.
 

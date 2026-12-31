@@ -87,6 +87,16 @@ pub fn all() -> Vec<Page> {
     ]
 }
 
+/// `pivos-settings pages`: one page per line, its id and whether it is listed
+/// ("hidden": the optional component it is for is not installed). Used by
+/// tools/test-headless.sh, so the page list is not kept in two places.
+pub fn as_text() -> String {
+    all()
+        .iter()
+        .map(|p| format!("{}\t{}\n", p.id, if (p.available)() { "listed" } else { "hidden" }))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +108,13 @@ mod tests {
         let order = [Section::Network, Section::Desktop, Section::Input, Section::System];
         let idx: Vec<usize> = pages[1..].iter().map(|p| order.iter().position(|s| *s == p.section).unwrap()).collect();
         assert!(idx.windows(2).all(|w| w[0] <= w[1]), "pages of a section must be next to each other");
+    }
+
+    #[test]
+    fn page_list_for_the_command_line() {
+        let text = as_text();
+        assert_eq!(text.lines().count(), all().len());
+        assert!(text.starts_with("about\tlisted\n"));
+        assert!(text.lines().all(|l| l.ends_with("\tlisted") || l.ends_with("\thidden")));
     }
 }

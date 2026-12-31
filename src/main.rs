@@ -4,6 +4,7 @@
 //! (labwc autostart) and for debugging without the GUI:
 //!   pivos-settings                    open the GUI
 //!   pivos-settings --page displays    open the GUI on a page
+//!   pivos-settings pages              page ids for --page, "hidden" when its component is missing
 //!   pivos-settings displays list      outputs as the compositor sees them
 //!   pivos-settings displays apply     apply the saved layout (run from labwc autostart)
 //!   pivos-settings diag               print the display diagnostics report
@@ -47,7 +48,7 @@ mod xprimary;
 
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: pivos-settings [--page NAME | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
+const USAGE: &str = "usage: pivos-settings [--page NAME | pages | displays list | displays apply | diag | about | theme list|apply NAME|export NAME FILE|import FILE|ensure | defaults list|set KIND APP | packages | pivos-apps | mouse | time | autostart list|run | passwords [lock|unlock|change|delete ITEM]]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,6 +59,7 @@ fn main() -> ExitCode {
         ["displays", "list"] => print(displays::query().map(|outputs| outputs.iter().map(|o| o.summary() + "\n").collect())),
         // Xwayland may still be starting at login
         ["displays", "apply"] => print(displays::apply_saved(std::time::Duration::from_secs(15)).map(|msg| msg + "\n")),
+        ["pages"] => print(Ok(pages::as_text())),
         ["diag"] => print(Ok(diag::report())),
         ["about"] => print(Ok(sysinfo::as_text(&sysinfo::collect()))),
         ["theme", "list"] => {
